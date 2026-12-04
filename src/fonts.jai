@@ -15,7 +15,7 @@ find_font_by_name :: (name: string) -> path: string, error_msg: string /* temp *
             absolute_path, ok := get_absolute_path(font_path,, temp);
             if ok {
                 path_overwrite_separators(absolute_path, #char "/");
-                `return absolute_path, "";
+                return,invoker absolute_path, "";
             }
         }
         array_add(*tried_paths, font_path);
