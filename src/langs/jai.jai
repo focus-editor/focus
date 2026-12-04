@@ -239,7 +239,7 @@ parse_identifier_or_keyword :: (using tokenizer: *Jai_Tokenizer, token: *Token, 
     if !is_keyword return;
 
     // Check if we can check for modifiers
-    if !array_find(Keyword.[.kw_using, .kw_cast, .kw_xx, .kw_push_context], token.keyword) return;
+    if !array_find(Keyword.[.kw_using, .kw_cast, .kw_xx, .kw_push_context, .kw_return, .kw_defer], token.keyword) return;
 
     // Check for modifiers
     while true {
@@ -266,6 +266,8 @@ parse_identifier_or_keyword :: (using tokenizer: *Jai_Tokenizer, token: *Token, 
             case .kw_cast;          is_modifier = array_find(string.["no_check", "trunc", "force"], modifier_str);
             case .kw_xx;            is_modifier = array_find(string.["no_check", "trunc", "force"], modifier_str);
             case .kw_push_context;  is_modifier = array_find(string.["defer_pop"], modifier_str);
+            case .kw_return;        is_modifier = array_find(string.["invoker"], modifier_str);
+            case .kw_defer;         is_modifier = array_find(string.["scope"], modifier_str);
         }
 
         if is_modifier {
@@ -733,7 +735,7 @@ KEYWORDS :: string.[
 
 TYPE_KEYWORDS :: string.[
     "__reg", "bool", "float", "float32", "float64", "int", "reg", "s16", "s32", "s64", "s8", "string",
-    "u16", "u32", "u64", "u8", "void", "v128", "Any", "Code", "Type",
+    "u16", "u32", "u64", "u8", "void", "v128", "Any", "Code", "Type", "Scope",
 ];
 
 VALUE_KEYWORDS :: string.[
@@ -747,11 +749,11 @@ DIRECTIVES :: string.[
     "if", "ifx", "import", "insert", "insert_internal", "intrinsic", "line", "load",
     "location", "modify", "module_parameters", "must", "no_abc", "no_aoc", "no_alias", "no_context", "no_padding", "no_reset",
     "overlay", "place", "placeholder", "poke_name", "procedure_of_call", "program_export", "run", "runtime_support",
-    "scope_export", "scope_file", "scope_module", "specified", "string", "symmetric", "this", "through", "type",
-    "type_info_no_size_complaint", "type_info_none", "type_info_procedures_are_void_pointers",
+    "specified", "string", "symmetric", "this", "through",
+    "type", "type_info_no_size_complaint", "type_info_none", "type_info_procedures_are_void_pointers",
     "compile_time", "no_debug", "procedure_name", "discard", "entry_point", "Context", "exists",
-    // temporary:
-    "v2",
+    "scope_export", "scope_file", "scope_module", "scope_current", "scope_ident", "scope_arguments", "scope_returns",
+    "scope_constants", "scope_body", "scope_parent", "scope_caller", "scope_make", "scope_bind",
 ];
 
 #insert -> string {
