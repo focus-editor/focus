@@ -2214,13 +2214,7 @@ gather_leaf_pane_rects :: () -> [] Leaf_Pane_Rect /* temp */ {
             return;
         }
 
-        // NOTE: this logic is duplicated in draw_editor_pane, but here we're not using splitter width as a margin
-        rect1, rect2: Rect;
-        if pane.layout == .horizontal {
-            rect1, rect2 = cut_left(rect, rect.w * pane.splitter_pos + PANE_SPLITTER_WIDTH);
-        } else {
-            rect1, rect2 = cut_top(rect, rect.h * pane.splitter_pos - PANE_SPLITTER_WIDTH);
-        }
+        rect1, rect2 := get_pane_split_rects(pane, rect, for_drawing = false);
 
         _gather_rects(pane.child1, rect1, result);
         _gather_rects(pane.child2, rect2, result);
