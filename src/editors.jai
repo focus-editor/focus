@@ -1332,7 +1332,7 @@ get_unsaved_buffers_in_subtree :: (pane: *Editor_Pane, except: *Editor_Pane = nu
         if pane.layout == .single {
             for pane.editor_ids {
                 editor, buffer := get_editor_and_buffer(it);
-                if is_unsaved(buffer) then array_add(results, editor.buffer_id);
+                if is_unsaved(buffer) then array_add_if_unique(results, editor.buffer_id);
             }
         } else {
             _collect_unsaved_buffers(pane.child1, except, results);
@@ -1352,24 +1352,34 @@ close_other_panes :: () {
     assert_leaf_pane(active_pane);
     if active_pane == editors.root return;
 
-    // Close buffers in other panes
-    // NOTE: must be done before everything else is destroyed!
-    for open_editors {
-        if array_find(active_pane.editor_ids, it.id) continue;
-        if num_editors_for_buffer_in_the_tree(it.buffer_id) <= 1 then close_buffer(it.buffer_id);
-    }
-
     // Take the active pane out of the tree
     if active_pane.parent.child1 == active_pane then active_pane.parent.child1 = null;
     if active_pane.parent.child2 == active_pane then active_pane.parent.child2 = null;
 
-    // Destroy everything else
-    _free_pane_tree(editors.root);
+    other_panes_root := editors.root;
 
-    // Insert active pane as root
+    // Insert active pane as root first so num_editors_for_buffer_in_the_tree
+    // reflects only editors remaining in active_pane
     active_pane.parent = null;
     editors.root = active_pane;
     editors.root.number = 1;
+
+    // Clean up editors and close buffers that belonged only to the removed panes
+    cleanup_editors_in_subtree :: (pane: *Editor_Pane) {
+        if !pane return;
+
+        if pane.layout == .single {
+            for pane.editor_ids  editor_do_post_close_cleanup(it);
+        } else {
+            cleanup_editors_in_subtree(pane.child1);
+            cleanup_editors_in_subtree(pane.child2);
+        }
+    }
+
+    cleanup_editors_in_subtree(other_panes_root);
+
+    // Destroy everything else
+    _free_pane_tree(other_panes_root);
 }
 
 #scope_file
