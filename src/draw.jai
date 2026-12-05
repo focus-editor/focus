@@ -1951,7 +1951,7 @@ draw_pane_editors :: (pane: *Editor_Pane, main_area: Rect, text_offset: Vector2,
     entry_rect.x += file_info_offset;
     pen := Vector2.{
         entry_rect.x + text_offset.x,
-        status_bar_rect.y + (status_bar_rect.h - get_font(.ui).character_height) / 2 + 2 * dpi_scale,
+        get_status_bar_text_y(status_bar_rect),
     };
     entry_rect.y = status_bar_rect.y + (status_bar_rect.h - entry_rect.h) / 2;
     if context.config.settings.status_bar_position == .bottom {
@@ -2036,6 +2036,10 @@ draw_pane_editors :: (pane: *Editor_Pane, main_area: Rect, text_offset: Vector2,
 
 }
 
+get_status_bar_text_y :: inline (rect: Rect) -> float {
+    return rect.y + (rect.h - get_font(.ui).character_height) / 2 + 2 * dpi_scale;
+}
+
 draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, editor_ui_id: Ui_Id, rect: Rect, status_bar_bg_color: Color, buffer_settings: *Settings, text_offset: Vector2, cursors_off_screen: int) -> file_info_offset: float {
     push_scissor(rect);
     defer pop_scissor();
@@ -2054,7 +2058,7 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
 
     pen := Vector2.{
         status_bar_rect.x,
-        status_bar_rect.y + (status_bar_rect.h - get_font(.ui).character_height) / 2 + 2 * dpi_scale,
+        get_status_bar_text_y(status_bar_rect),
     };
 
     // Maybe draw pane number
@@ -2335,10 +2339,7 @@ draw_open_file_dialog :: () {
 
     open_file_dialog_maybe_refresh_entries();
 
-    margin  := floor(12 * dpi_scale);
-    padding := floor( 4 * dpi_scale);
-    input_rect_height := get_font_line_height(.ui) + 2 * padding + 2 * margin + 2;
-    entry_height := get_font_line_height(.ui) + padding * 2;
+    margin, padding, input_rect_height, entry_height := get_list_dialog_metrics();
 
     if width_percentage != width_anim.target {
         width_percentage = get_animation_value(width_anim);
@@ -2599,10 +2600,7 @@ draw_generic_choice_dialog :: (using dialog: *Generic_Choice_Dialog, ui_id: Ui_I
         return;
     }
 
-    margin  := floor(12 * dpi_scale);
-    padding := floor( 4 * dpi_scale);
-    input_rect_height := get_font_line_height(.ui) + 2 * padding + 2 * margin + 2;
-    entry_height := get_font_line_height(.ui) + padding * 2;
+    margin, padding, input_rect_height, entry_height := get_list_dialog_metrics();
 
     width := clamp(screen.w * 0.4, 400 * dpi_scale, 1500 * dpi_scale);
     box_rect := get_list_dialog_rect(width, input_rect_height + entry_height * filtered.count + padding);
@@ -2771,8 +2769,7 @@ draw_unsaved_buffers_dialog :: () {
         message = "Please decide what to do with the following file:";
     }
 
-    margin  := floor(12 * dpi_scale);
-    padding := floor( 4 * dpi_scale);
+    margin, padding := get_confirm_dialog_spacing();
 
     draw_generic_confirm_dialog(
         *unsaved_buffers_dialog,
@@ -2784,6 +2781,10 @@ draw_unsaved_buffers_dialog :: () {
     );
 }
 
+get_confirm_dialog_spacing :: () -> margin: float, padding: float {
+    return floor(12 * dpi_scale), floor(4 * dpi_scale);
+}
+
 Draw_Confirm_Dialog_Extra_Fn :: #type (extra_rect: Rect, margin: float, padding: float);
 
 draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, header: string, message: string, draw_extra: Draw_Confirm_Dialog_Extra_Fn = null, extra_height := 0.0) {
@@ -2793,8 +2794,7 @@ draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, h
         return;
     }
 
-    margin  := floor(12 * dpi_scale);
-    padding := floor( 4 * dpi_scale);
+    margin, padding := get_confirm_dialog_spacing();
     entry_height  := get_font_line_height(.ui) + padding * 2;
     button_height := get_font_line_height(.ui_medium) + 2 * padding;
     header_height := get_font_line_height(.ui_medium) + 2 * margin + 4 * dpi_scale;
@@ -3005,10 +3005,7 @@ draw_finder :: () {
     ui_id := Ui_Id.finder;
     scrollbar_id := get_ui_id_from_loc(parent_id = ui_id);
 
-    margin  := floor(12 * dpi_scale);
-    padding := floor( 4 * dpi_scale);
-    input_rect_height := get_font_line_height(.ui) + 2 * padding + 2 * margin + 2;
-    entry_height := get_font_line_height(.ui) + padding * 2;
+    margin, padding, input_rect_height, entry_height := get_list_dialog_metrics();
 
     // Figure out the dialog box size
     box_rect: Rect = ---;
@@ -3763,6 +3760,14 @@ draw_bottom_shadow :: (using rect: Rect, size: float = 10.0) {
     s := map_color_to_vec4(Color.SHADOW_DARK);
     t := map_color_to_vec4(Color.SHADOW_TRANSPARENT);
     Simp.immediate_quad(x, y, x + w, y - size * dpi_scale, c00 = s, c01 = t, c10 = s, c11 = t);
+}
+
+get_list_dialog_metrics :: () -> margin: float, padding: float, input_rect_height: float, entry_height: float {
+    margin  := floor(12 * dpi_scale);
+    padding := floor( 4 * dpi_scale);
+    input_rect_height := get_font_line_height(.ui) + 2 * padding + 2 * margin + 2;
+    entry_height := get_font_line_height(.ui) + padding * 2;
+    return margin, padding, input_rect_height, entry_height;
 }
 
 get_list_dialog_rect :: (desired_width: float, desired_height: float) -> Rect {
