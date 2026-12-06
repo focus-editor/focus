@@ -3756,7 +3756,7 @@ autoindent_region :: (editor: *Editor, buffer: *Buffer) {
             line_start      := get_real_line_start_offset(buffer, line_num);
 
             while line_num > 0 && token_id > 0 {
-                token = find_closest_indentation_token(tokens, line_start);
+                token, token_id = find_closest_indentation_token(tokens, line_start);
                 if token.type != .maybe_multiline || (token.start + token.len) <= line_start break;
                 line_num   = offset_to_real_line(buffer, token.start);
                 line_start = get_real_line_start_offset(buffer, line_num);
@@ -3781,18 +3781,18 @@ autoindent_region :: (editor: *Editor, buffer: *Buffer) {
             lines_in_range := split(range_str, cast(u8) #char "\n",, allocator = temp);
 
             level := base_level;
-            start, end: s32;
+            line_offset := line_range.start;
             current_delta, next_delta: int;
 
             for line, i : lines_in_range {
+                start := line_offset;
+                end   := start + cast(s32) line.count;
+
                 if line {
                     // Check the line's tokens to see if we need to change the indentation level
-                    start = cast(s32) (line.data - buffer.bytes.data);
-                    end   = cast(s32) (start + line.count);
                     current_delta, next_delta = get_indentation_changes_from_tokens_within_range(tokens, start, end);
                     level = max(0, level + current_delta);
                 } else {
-                    start = end + 1;  // can't use pointer arithmetic here
                     next_delta = 0;
                 }
 
@@ -3809,6 +3809,7 @@ autoindent_region :: (editor: *Editor, buffer: *Buffer) {
                 }
 
                 level = max(0, level + next_delta);
+                line_offset = end + 1;
             }
 
             replacement = builder_to_string(*b,, allocator = temp);

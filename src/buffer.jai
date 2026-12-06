@@ -745,7 +745,7 @@ find_matching_bracket :: (using buffer: Buffer, pos: s32) -> index: s32 {
 
 offset_is_within_multiline_token :: (tokens: [] Indentation_Token, offset: s32) -> bool {
     token := find_closest_indentation_token(tokens, offset);
-    return token.type == .maybe_multiline && (token.start + token.len) >= offset;
+    return token.type == .maybe_multiline && token.start < offset && (token.start + token.len) >= offset;
 }
 
 save_buffer_to_file :: (buffer: *Buffer, file_path: string) {
