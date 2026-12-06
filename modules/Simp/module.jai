@@ -1,4 +1,4 @@
-#module_parameters (render_api := Render_API.OPENGL) {
+#module_parameters (render_api := Render_API.OPENGL, use_sdl := false) {
     Render_API :: enum {
         NONE;
         SOFTWARE;
@@ -9,7 +9,11 @@
 
 #scope_module
 
-#if OS == .WINDOWS {
+#if use_sdl {
+    #assert(render_api == .OPENGL);
+    SDL :: #import "SDL3";
+    Window_Type :: *SDL.SDL_Window;
+} else #if OS == .WINDOWS {
     // Maybe we should clean this up and not pull all of Windows into the namespace.
     #import "Windows";
 } else #if OS == .LINUX {
@@ -21,7 +25,9 @@
 }
 
 #if render_api == .OPENGL {
-    #if OS != .LINUX {
+    #if use_sdl {
+        #load "backend/gl_sdl.jai";
+    } else #if OS != .LINUX {
         #import "GL"(DEFAULT_MSAA = 0);
     } else {
         GL :: #import "Linux_Display/GL";
@@ -162,7 +168,11 @@ set_show_tab_characters_in_selection :: (value: bool) {
 
 // @Cleanup: This has a lot of overlap with Window_Creation’s "get_dimensions"
 get_render_dimensions :: (window: Window_Type) -> (width: s32, height: s32) {
-    #if OS == .WINDOWS {
+    #if use_sdl {
+        width, height: s32;
+        if !SDL.SDL_GetWindowSizeInPixels(window, *width, *height) return 0, 0;
+        return width, height;
+    } else #if OS == .WINDOWS {
         c: RECT;
         success := GetClientRect(window, *c);
         if !success  return 0, 0;
