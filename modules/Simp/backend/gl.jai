@@ -4,78 +4,92 @@
 // Init stuff:
 //
 
-backend_init :: (info: *Window_Info) {
-    CheckInit();  // Set up context.simp.
-
-    do_first_time_init := false;
-
-    // @Threadsafety
-    if the_gl_context {
-        #if OS == .WINDOWS {
-            hdc := GetDC(info.window);
-            windows_change_pixel_format(hdc);
-            info.specific.hdc = hdc;
-        }
-    } else {
-        do_first_time_init = true;
-
-        #if OS == .WINDOWS {
-            hglrc, hdc := wgl_create_context(info.window, null, MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
-            the_gl_context = hglrc;
-            the_hdc_for_pixel_format_cloning = hdc;
-            info.specific.hdc = hdc;
-
-            // NOTE: when I enabled vsync this way, the program started feeling terrible
-            // _wglSwapIntervalEXT : (interval: s32) -> BOOL #foreign;
-            // _wglSwapIntervalEXT = xx wglGetProcAddress("wglSwapIntervalEXT");
-            // vsync := _wglSwapIntervalEXT(1); // enable vsync
-            // if !vsync then log_error("Couldn't enable vsync\n");
-        }
-        #if OS == .LINUX {
-            LD.create_gl_context(MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
-            the_gl_context = LD.get_gl_context();
-        }
-        #if OS == .MACOS {
-            the_gl_context = nsgl_create_context(MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
-            autorelease(the_gl_context);
-        }
-    }
-
-    #if OS == .MACOS {
-        // Get the GL view from the window.
-        // This relies on this window having a content view with OpenGL support (eg. as created by Window_Creation).
-        view := NSWindow.contentView(info.window);
-        assert(view != null);
-        NSView.setWantsBestResolutionOpenGLSurface(view, YES);
-        NSOpenGLContext.setView(the_gl_context, view);
-        NSOpenGLContext.update(the_gl_context);
-    }
-
-    #if OS == .LINUX {
-        LD.create_gl_surface(info.window);
-    }
-
-    if do_first_time_init {
-        #if OS == .LINUX  LD.make_current(info.window);
-        #if OS == .MACOS {
-            NSOpenGLContext.makeCurrentContext(the_gl_context);
-        }
-
-        #if OS != .LINUX {
-            // `gl_load` is part of `Linux_Display.create_context()`
-            gl_load(*gl);
-            gl_enable_debug_output(break_on_error = true);
-        }
+#if use_sdl {
+    backend_init :: (info: *Window_Info) {
+        CheckInit();
+        assert(SDL.SDL_GL_GetCurrentWindow() == info.window, "Make the SDL GL context current before using Simp");
+        load_sdl_gl();
 
         glGenVertexArrays(1, *opengl_is_stupid_vao);
         glGenBuffers(1, *immediate_vbo);
-
         backend_init_shaders();
 
-        DumpGLErrors("context");
+        state.current_window_info = info.*;
     }
+} else {
+    backend_init :: (info: *Window_Info) {
+        CheckInit();  // Set up context.simp.
 
-    state.current_window_info = info.*;
+        do_first_time_init := false;
+
+        // @Threadsafety
+        if the_gl_context {
+            #if OS == .WINDOWS {
+                hdc := GetDC(info.window);
+                windows_change_pixel_format(hdc);
+                info.specific.hdc = hdc;
+            }
+        } else {
+            do_first_time_init = true;
+
+            #if OS == .WINDOWS {
+                hglrc, hdc := wgl_create_context(info.window, null, MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
+                the_gl_context = hglrc;
+                the_hdc_for_pixel_format_cloning = hdc;
+                info.specific.hdc = hdc;
+
+                // NOTE: when I enabled vsync this way, the program started feeling terrible
+                // _wglSwapIntervalEXT : (interval: s32) -> BOOL #foreign;
+                // _wglSwapIntervalEXT = xx wglGetProcAddress("wglSwapIntervalEXT");
+                // vsync := _wglSwapIntervalEXT(1); // enable vsync
+                // if !vsync then log_error("Couldn't enable vsync\n");
+            }
+            #if OS == .LINUX {
+                LD.create_gl_context(MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
+                the_gl_context = LD.get_gl_context();
+            }
+            #if OS == .MACOS {
+                the_gl_context = nsgl_create_context(MINIMUM_GL_MAJOR_VERSION, MINIMUM_GL_MINOR_VERSION);
+                autorelease(the_gl_context);
+            }
+        }
+
+        #if OS == .MACOS {
+            // Get the GL view from the window.
+            // This relies on this window having a content view with OpenGL support (eg. as created by Window_Creation).
+            view := NSWindow.contentView(info.window);
+            assert(view != null);
+            NSView.setWantsBestResolutionOpenGLSurface(view, YES);
+            NSOpenGLContext.setView(the_gl_context, view);
+            NSOpenGLContext.update(the_gl_context);
+        }
+
+        #if OS == .LINUX {
+            LD.create_gl_surface(info.window);
+        }
+
+        if do_first_time_init {
+            #if OS == .LINUX  LD.make_current(info.window);
+            #if OS == .MACOS {
+                NSOpenGLContext.makeCurrentContext(the_gl_context);
+            }
+
+            #if OS != .LINUX {
+                // `gl_load` is part of `Linux_Display.create_context()`
+                gl_load(*gl);
+                gl_enable_debug_output(break_on_error = true);
+            }
+
+            glGenVertexArrays(1, *opengl_is_stupid_vao);
+            glGenBuffers(1, *immediate_vbo);
+
+            backend_init_shaders();
+
+            DumpGLErrors("context");
+        }
+
+        state.current_window_info = info.*;
+    }
 }
 
 #scope_module
@@ -84,13 +98,15 @@ opengl_is_stupid_vao: GLuint;
 immediate_vbo:        GLuint;
 main_fbo_handle:      GLuint;
 
-#if OS == .WINDOWS {
-    the_gl_context: HGLRC;
-    the_hdc_for_pixel_format_cloning: HDC;
-} else #if OS == .LINUX {
-    the_gl_context: *void;
-} else {
-    the_gl_context: *NSOpenGLContext;
+#if !use_sdl {
+    #if OS == .WINDOWS {
+        the_gl_context: HGLRC;
+        the_hdc_for_pixel_format_cloning: HDC;
+    } else #if OS == .LINUX {
+        the_gl_context: *void;
+    } else {
+        the_gl_context: *NSOpenGLContext;
+    }
 }
 
 is_supported :: (tf: Texture_Format) -> bool {
@@ -155,7 +171,9 @@ swap_buffers :: (window: Window_Type, vsync := true) {  // @Incomplete: Have som
     CheckInit();
     if state.current_shader immediate_flush();
 
-    #if OS == .WINDOWS {
+    #if use_sdl {
+        if !SDL.SDL_GL_SwapWindow(window) log_error("SDL_GL_SwapWindow: %", SDL.SDL_GetErrorString());
+    } else #if OS == .WINDOWS {
         dc := GetDC(window);
         SwapBuffers(dc);
     } else #if OS == .LINUX {
@@ -655,8 +673,6 @@ draw_generated_quads :: (font: *Dynamic_Font, color: u8) {
     glBlendFunc(GL_SRC1_COLOR, GL_ONE_MINUS_SRC1_COLOR);
     glEnable(GL_BLEND);
 
-    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 0);
-
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
@@ -866,7 +882,9 @@ backend_realloc_texture :: (texture: *Texture, bitmap: *Bitmap) {
 
 backend_set_render_target :: (info: *Window_Info) {
     if info.backend_initted_for_this_window {
-        #if OS == .WINDOWS {
+        #if use_sdl {
+            assert(SDL.SDL_GL_GetCurrentWindow() == info.window);
+        } else #if OS == .WINDOWS {
             success := wglMakeCurrent(info.specific.hdc, the_gl_context);
             errno := GetLastError();
         } else #if OS == .LINUX {
@@ -954,7 +972,7 @@ backend_set_texture :: (shader: *Shader, texture: *Texture) {
 backend_resize_render_target :: (info: Window_Info) {
     if context.simp.current_window_info.window == info.window {
         glViewport(0, 0, xx info.window_width, xx info.window_height);
-        #if OS == .MACOS {
+        #if !use_sdl && OS == .MACOS {
             NSOpenGLContext.update(the_gl_context);
         }
     }
@@ -969,7 +987,7 @@ backend_tweak_projection_matrix :: (m: *Matrix4) {
     }
 }
 
-#if OS == .WINDOWS {
+#if !use_sdl && OS == .WINDOWS {
     Backend_Platform_Specific :: struct { }
 
     Window_Info_Platform_Specific :: struct {
@@ -988,7 +1006,7 @@ backend_tweak_projection_matrix :: (m: *Matrix4) {
     }
 }
 
-#if OS == .LINUX {
+#if use_sdl || OS == .LINUX {
     Backend_Platform_Specific :: struct {
     }
 
@@ -996,7 +1014,7 @@ backend_tweak_projection_matrix :: (m: *Matrix4) {
     }
 }
 
-#if OS == .MACOS {
+#if !use_sdl || OS == .MACOS {
     Backend_Platform_Specific :: struct {
         // @Incomplete
     }
