@@ -25,9 +25,9 @@
         #if read then ReleaseSRWLockShared(rwlock); else ReleaseSRWLockExclusive(rwlock);
     }
 
-    lock_scoped :: (rwlock: *RWLock, $read := false) #expand {
+    lock_scoped :: (rwlock: *RWLock, $read := false, $caller := #scope_caller) #expand {
         lock(rwlock, read);
-        `defer unlock(rwlock, read);
+        defer,scope(caller) unlock(rwlock, read);
     }
 
 #scope_file
@@ -90,9 +90,9 @@
         assert(!error);
     }
 
-    lock_scoped :: (rwlock: *RWLock, $read := false) #expand {
+    lock_scoped :: (rwlock: *RWLock, $read := false, $caller := #scope_caller) #expand {
         lock(rwlock, read);
-        `defer unlock(rwlock, read);
+        defer,scope(caller) unlock(rwlock, read);
     }
 
 }
