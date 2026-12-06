@@ -346,4 +346,6 @@ per_thread_init :: () {
 }
 
 
-#import "Window_Type";
+#if !use_sdl {
+    #import "Window_Type";
+}
