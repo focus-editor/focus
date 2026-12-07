@@ -272,6 +272,8 @@ replace_and_apply_config :: (new_config: Config, diff: Config_Diff) {
 
     if diff.font_rendering_changed {
         refresh_fonts();
+    } else if diff.settings_changed {
+        update_editor_line_height();
     }
 
     if diff.settings_changed {

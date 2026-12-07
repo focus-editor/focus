@@ -1,4 +1,7 @@
-draw_frame :: () {
+draw_frame :: (handle_input := true) {
+    draw_handles_input = handle_input;
+    defer draw_handles_input = true;
+
     #if OS == .WINDOWS {
         /*
          * On Windows, drawing to an OpenGL window while the window is minimized seems to be causing
@@ -24,7 +27,7 @@ draw_frame :: () {
     maybe_set_hot_or_active(.none, screen, .NORMAL);
 
     // Check whether we need to deactivate elements before drawing
-    release_mouse_capture := (!mouse.left.is_down || mouse.left.just_released) && (!mouse.middle.is_down || mouse.middle.just_released);
+    release_mouse_capture := draw_handles_input && (!mouse.left.is_down || mouse.left.just_released) && (!mouse.middle.is_down || mouse.middle.just_released);
     if release_mouse_capture then ui.active = .none;
 
     // Draw editors
@@ -63,13 +66,15 @@ draw_frame :: () {
     draw_key_sequence_in_progress(active_editor_rect);
 
     // Reset UI state after drawing
-    if release_mouse_capture {
-        ui.active = .none;
-    } else if ui.active == .none {
-        ui.active = .unavailable;  // so that we don't activate anything by dragging on it
+    if draw_handles_input {
+        if release_mouse_capture {
+            ui.active = .none;
+        } else if ui.active == .none {
+            ui.active = .unavailable;  // so that we don't activate anything by dragging on it
+        }
+        ui.hot_last_frame    = ui.hot;
+        ui.active_last_frame = ui.active;
     }
-    ui.hot_last_frame    = ui.hot;
-    ui.active_last_frame = ui.active;
 
     Simp.swap_buffers(window);
 }
@@ -113,7 +118,7 @@ draw_editor_pane :: (using pane: *Editor_Pane, rect: Rect, root_pane_id: Ui_Id, 
         }
     } else {
         splitter_ui_id := get_ui_id_from_loc(parent_id = pane_ui_id);
-        if ui.active == splitter_ui_id {
+        if draw_handles_input && ui.active == splitter_ui_id {
             // Dragging splitter
             if layout == .horizontal {
                 splitter_pos = (mouse.pointer.x - rect.x) / rect.w;
@@ -453,7 +458,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
     defer color_preview_end_draw();
 
     // Drag the panel title bar first before drawing
-    if ui.active == .color_preview_title_bar {
+    if draw_handles_input && ui.active == .color_preview_title_bar {
         color_preview_set_width((active_editor_rect.x + active_editor_rect.w - (mouse.pointer.x - panel_grab_point.x)) / active_editor_rect.w);
         color_preview_set_height((mouse.pointer.y - panel_grab_point.y - active_editor_rect.y) / active_editor_rect.h);
     }
@@ -525,7 +530,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
         // Update scrolling.
         {
             // Mouse scrolling
-            if (ui.hot_last_frame == langs_ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(langs_rect) {
+            if draw_handles_input && (ui.hot_last_frame == langs_ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(langs_rect) {
                 if mouse.scroll_y_delta != 0 {
                     target := clamp(color_preview_scroll_y_anim.target - mouse.scroll_y_delta, 0, xx max_scroll);
                     if mouse.smooth_scroll {
@@ -579,7 +584,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
 
     draw_editor(editor_id, editor_rect, color_preview_ui_id, has_status_bar = false);
 
-    if ui.hot_last_frame == color_preview_ui_id {
+    if draw_handles_input && ui.hot_last_frame == color_preview_ui_id {
         // Draw a tooltip with the correct color name
         editor, buffer := get_editor_and_buffer(editor_id);
         text_rect := get_editor_subrects(editor_id, editor_rect, has_status_bar = false);
@@ -621,16 +626,18 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
         color_picker_replace_color(editor_id, editor, buffer, range, str);
     }
 
-    color_picker_dialog.color_change_callback = color_change_callback;
     color_change_callback_data := Color_Change_Buffer_Info.{editor_id, editor, buffer, range};
-    color_picker_dialog.color_change_callback_data = *color_change_callback_data;
+    if draw_handles_input {
+        color_picker_dialog.color_change_callback = color_change_callback;
+        color_picker_dialog.color_change_callback_data = *color_change_callback_data;
+    }
 
     ui_id    := Ui_Id.color_picker_dialog;
     axis_id  := get_ui_id_from_loc(parent_id = ui_id);
     alpha_id := get_ui_id_from_loc(parent_id = ui_id);
     main_id  := get_ui_id_from_loc(parent_id = ui_id);
 
-    if mouse.left.just_pressed then color_picker_finish_drag(editor_id, editor, buffer);
+    if draw_handles_input && mouse.left.just_pressed then color_picker_finish_drag(editor_id, editor, buffer);
     if ui.active != axis_id && ui.active != alpha_id && ui.active != main_id then color_picker_set_color(buffer, range);
 
     rect := picker_rect;
@@ -646,25 +653,25 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
     mode_rect, alpha_rect := cut_left(bottom, widget_size);
 
     maybe_set_hot_or_active(axis_id, axis_rect, .PRESSABLE, .left);
-    if ui.active == axis_id || (ui.hot_last_frame == axis_id && mouse.left.just_released) {
+    if draw_handles_input && (ui.active == axis_id || (ui.hot_last_frame == axis_id && mouse.left.just_released)) {
         v := clamp(mouse.pointer.y - axis_rect.y, 0, axis_rect.h) / axis_rect.h;
         color_picker_set_value(v, mouse.left.just_released);
     }
 
     maybe_set_hot_or_active(alpha_id, alpha_rect, .PRESSABLE, .left);
-    if ui.active == alpha_id || (ui.hot_last_frame == alpha_id && mouse.left.just_released) {
+    if draw_handles_input && (ui.active == alpha_id || (ui.hot_last_frame == alpha_id && mouse.left.just_released)) {
         v := clamp(mouse.pointer.x - alpha_rect.x, 0, alpha_rect.w) / alpha_rect.w;
         color_picker_set_alpha(v, mouse.left.just_released);
     }
 
     maybe_set_hot_or_active(main_id, main_rect, .PRESSABLE, .left);
-    if ui.active == main_id || (ui.hot_last_frame == main_id && mouse.left.just_released) {
+    if draw_handles_input && (ui.active == main_id || (ui.hot_last_frame == main_id && mouse.left.just_released)) {
         x := clamp(mouse.pointer.x - main_rect.x, 0, main_rect.w) / main_rect.w;
         y := clamp(mouse.pointer.y - main_rect.y, 0, main_rect.h) / main_rect.h;
         color_picker_set_point(.{x, y}, mouse.left.just_released);
     }
     // A release outside the picker does not reach the control callbacks above.
-    if !mouse.left.is_down || mouse.left.just_released {
+    if draw_handles_input && (!mouse.left.is_down || mouse.left.just_released) {
         color_picker_finish_drag(editor_id, editor, buffer);
     }
 
@@ -718,7 +725,7 @@ maybe_draw_build_panel :: () -> (drawn: bool = false, editor_rect: Rect = .{}) {
     position := build_panel_get_position();
 
     // Drag build panel title bar first before drawing
-    if ui.active == .build_panel_title_bar {
+    if draw_handles_input && ui.active == .build_panel_title_bar {
         if position == .left {
             build_panel_set_width(((mouse.pointer.x - screen.x) - panel_grab_point.x) / screen.w);
         } else {
@@ -777,8 +784,8 @@ draw_panel_title_bar :: (rect: Rect, title: string, color: Color, ui_id: Ui_Id, 
         corner := ifx grab_from_right then top_right(rect) else top_left(rect);
         panel_grab_point = mouse.pointer - corner;
     }
-    if ui.active == ui_id then set_pointer_image(.DRAGGING_FREE);
-    if ui.hot_last_frame == ui_id && ui.active == .none && mouse.middle.just_pressed then on_close();
+    if draw_handles_input && ui.active == ui_id then set_pointer_image(.DRAGGING_FREE);
+    if draw_handles_input && ui.hot_last_frame == ui_id && ui.active == .none && mouse.middle.just_pressed then on_close();
 
     push_scissor(rect);
     defer pop_scissor();
@@ -902,7 +909,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         redraw_requested = true;
     }
 
-    handle_editor_mouse(editor, buffer, editor_id, rect, ui_id, as_build_panel);
+    if draw_handles_input then handle_editor_mouse(editor, buffer, editor_id, rect, ui_id, as_build_panel);
 
     // Get the coordinates of all cursors
     // @Speed: instead of doing it every frame we could do it when cursors change only - but probably it's ok
@@ -938,7 +945,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         defer pop_scissor();
 
         // Handle editor scrolling here because we only know the layout at this point.
-        if (ui.hot_last_frame == ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(main_area) && mouse.scroll_y_delta != 0 {
+        if draw_handles_input && (ui.hot_last_frame == ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(main_area) && mouse.scroll_y_delta != 0 {
             // Mousewheel scrolling - vertical
             // We only handle vertical scrolling here because horizontal scrolling depends on the
             // length of the longest visible line, which we can only determine once we determine
@@ -954,7 +961,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                 top = new_target;
                 viewport_remember_glue_point(editor, buffer);
             }
-        } else if cursor_moved {
+        } else if draw_handles_input && cursor_moved {
             // Detect if cursor is off screen and start scrolling to it
             bounds := shrink_x(rect, text_offset.x + char_x_advance * min_visible_chars);
             bounds  = shrink_y(bounds, -text_offset.y + line_height * min_visible_chars);
@@ -990,7 +997,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                     }
                 }
             }
-        } else if scroll_to_cursor != .no {
+        } else if draw_handles_input && scroll_to_cursor != .no {
             using editor.viewport;
 
             cursor_pos_from_left := cursor_coords[main_cursor].pos.col  * char_x_advance + text_offset.x;
@@ -1085,7 +1092,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         // Keyboard smooth scrolling - vertical
         // As mentioned above, we can properly perform horizontal scrolling only once vertical
         // scrolling is done, allowing us to determine the longest visible line.
-        if (editor_smooth_scroll.direction == .up || editor_smooth_scroll.direction == .down) && editor_id == active_editor_id {
+        if draw_handles_input && (editor_smooth_scroll.direction == .up || editor_smooth_scroll.direction == .down) && editor_id == active_editor_id {
             speed := 60 * line_height;  // pixels per second
             if editor_smooth_scroll.fast then speed *= 2;
             time_elapsed := cast(float) to_float64_seconds(frame_time - editor_smooth_scroll.started_at);
@@ -1157,7 +1164,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         // Now that we can compute max_x_scroll we can handle horizontal scrolling.
         // We handle both scrollwheel and keyboard smooth scrolling below.
         // Mousewheel scrolling - horizontal
-        if (ui.hot_last_frame == ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(rect) && mouse.scroll_x_delta != 0 {
+        if draw_handles_input && (ui.hot_last_frame == ui_id || ui.hot_last_frame == scrollbar_id) && mouse_pointer_is_within(rect) && mouse.scroll_x_delta != 0 {
             using editor.viewport;
             new_target := clamp(scroll_x.target - mouse.scroll_x_delta, 0, max_x_scroll);
             if mouse.smooth_scroll {
@@ -1170,7 +1177,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
             redraw_requested = true;
         }
         // Keyboard smooth scrolling - horizontal
-        if (editor_smooth_scroll.direction == .left || editor_smooth_scroll.direction == .right) && editor_id == active_editor_id {
+        if draw_handles_input && (editor_smooth_scroll.direction == .left || editor_smooth_scroll.direction == .right) && editor_id == active_editor_id {
             speed := 60 * char_x_advance;
             if editor_smooth_scroll.fast then speed *= 2;
             time_elapsed := cast(float) to_float64_seconds(frame_time - editor_smooth_scroll.started_at);
@@ -1888,11 +1895,11 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
             if scroll_y != 0 then draw_top_down_shadow(cut_top(results_rect, char_x_advance));
         }
 
-        if ui.active != .none && ui.active != input_id && ui.active != results_id && !is_child(ui.active, input_id) && ui.active != scrollbar_id && ui.active != search_scrollbar_id {
+        if draw_handles_input && ui.active != .none && ui.active != input_id && ui.active != results_id && !is_child(ui.active, input_id) && ui.active != scrollbar_id && ui.active != search_scrollbar_id {
             active = false;  // deactivate on clicks elsewhere (except scrollbar)
             redraw_requested = true;
         }
-        if ui.active == input_id {
+        if draw_handles_input && ui.active == input_id {
             active = true;  // activate on click
             make_editor_active(editor_id);  // make sure the editor is also activated
             redraw_requested = true;
@@ -2331,13 +2338,13 @@ draw_open_file_dialog :: () {
     ui_id := Ui_Id.open_file_dialog;
     scrollbar_id := get_ui_id_from_loc(parent_id = ui_id);
 
-    if ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
+    if draw_handles_input && ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
         // Close the dialog on clicks elsewhere
         close_open_file_dialog(.CANCEL);
         return;
     }
 
-    open_file_dialog_maybe_refresh_entries();
+    if draw_handles_input then open_file_dialog_maybe_refresh_entries();
 
     margin, padding, input_rect_height, entry_height := get_list_dialog_metrics();
 
@@ -2406,7 +2413,7 @@ draw_open_file_dialog :: () {
                 width := cast(float) Simp.prepare_text(get_font(.ui), it);
                 dir_rect.w = width + 2 * padding + 2 * half_padding;
                 color := Color.SELECTION_ACTIVE;
-                if ui.hot_last_frame == input_id && mouse_pointer_is_within(dir_rect) {
+                if draw_handles_input && ui.hot_last_frame == input_id && mouse_pointer_is_within(dir_rect) {
                     color = Color.LIST_CURSOR;
                     set_pointer_image(.PRESSABLE);
                     if mouse.left.just_pressed {
@@ -2544,7 +2551,7 @@ draw_open_file_dialog :: () {
         }
 
         // Deselect any previously clicked entry
-        if mouse.left.just_released || !mouse.left.is_down then entries.selected_by_mouse = -1;
+        if draw_handles_input && (mouse.left.just_released || !mouse.left.is_down) then entries.selected_by_mouse = -1;
 
         if scroll_y != 0 then draw_top_down_shadow(cut_top(files_rect, get_char_x_advance()));
     }
@@ -2594,7 +2601,7 @@ Draw_Entry_Extra_Fn :: #type (entry: *void, entry_rect: Rect, name_width: float,
 draw_generic_choice_dialog :: (using dialog: *Generic_Choice_Dialog, ui_id: Ui_Id, input_label: string, draw_entry_extra: Draw_Entry_Extra_Fn = null) {
     scrollbar_id := get_ui_id_from_loc(parent_id = ui_id);
 
-    if ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
+    if draw_handles_input && ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
         // Close the dialog on clicks elsewhere
         hide_dialog(dialog);
         return;
@@ -2664,7 +2671,7 @@ draw_generic_choice_dialog :: (using dialog: *Generic_Choice_Dialog, ui_id: Ui_I
             if draw_entry_extra then draw_entry_extra(*entry, entry_rect, xx width, pen, margin, padding);
         }
 
-        if mouse.left.just_released || !mouse.left.is_down then selected_by_mouse = -1;
+        if draw_handles_input && (mouse.left.just_released || !mouse.left.is_down) then selected_by_mouse = -1;
 
         if scroll_y != 0 then draw_top_down_shadow(cut_top(entries_rect, get_char_x_advance()));
     }
@@ -2788,7 +2795,7 @@ get_confirm_dialog_spacing :: () -> margin: float, padding: float {
 Draw_Confirm_Dialog_Extra_Fn :: #type (extra_rect: Rect, margin: float, padding: float);
 
 draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, header: string, message: string, draw_extra: Draw_Confirm_Dialog_Extra_Fn = null, extra_height := 0.0) {
-    if ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
+    if draw_handles_input && ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) {
         // Close the dialog on clicks elsewhere
         close_dialog(dialog, .CANCEL);
         return;
@@ -3045,7 +3052,7 @@ draw_finder :: () {
 
     // Drag the search input splitters before drawing them
     splitter1_id := get_ui_id_from_loc(parent_id = ui_id);
-    if ui.active == splitter1_id {
+    if draw_handles_input && ui.active == splitter1_id {
         splitter_pos := (mouse.pointer.x - input_rect.x) / input_rect.w;
         search_input_width = clamp(splitter_pos, 0.1, 0.99);
     }
@@ -3055,7 +3062,7 @@ draw_finder :: () {
     maybe_set_hot_or_active(splitter1_id, splitter1_rect, .DRAGGING_HORIZONTAL);
 
     splitter2_id := get_ui_id_from_loc(parent_id = ui_id);
-    if ui.active == splitter2_id {
+    if draw_handles_input && ui.active == splitter2_id {
         splitter_pos := (mouse.pointer.x - filters_rect.x) / filters_rect.w;
         include_input_width = clamp(splitter_pos, 0.1, 0.9);
     }
@@ -3224,12 +3231,12 @@ draw_finder :: () {
         }
 
         // Deselect any previously clicked entry
-        if mouse.left.just_released || !mouse.left.is_down then selected_by_mouse = -1;
+        if draw_handles_input && (mouse.left.just_released || !mouse.left.is_down) then selected_by_mouse = -1;
 
         if scroll_y != 0 then draw_top_down_shadow(cut_top(files_rect, char_x_advance));
     }
 
-    if ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) && !is_child(ui.active, input_id) {
+    if draw_handles_input && ui.active != .none && ui.active != ui_id && !is_child(ui.active, ui_id) && !is_child(ui.active, input_id) {
         finder_close();
         return;
     }
@@ -3436,7 +3443,7 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
         if mouse.left.just_double_clicked then select_word(input);
         if mouse.left.just_triple_clicked then select_all(input);
     }
-    if mouse.left.just_released || !mouse.left.is_down then text_input_selection_by_mouse = .none;
+    if draw_handles_input && (mouse.left.just_released || !mouse.left.is_down) then text_input_selection_by_mouse = .none;
 
     // @Speed: we currently don't limit the text size, so if it's too big we'll do a lot of work here every frame
     cursor_pos_x     := Simp.get_text_width(font, slice(input_text, 0, cursor.pos));
@@ -3838,7 +3845,7 @@ update_result_list_scroll :: (rect: Rect, entry_height: float, entry_count: s64,
 }
 
 update_list_scroll_from_mouse :: (rect: Rect, ui_id: Ui_Id, scrollbar_id: Ui_Id, max_y_scroll: s32, scroll_y: *s32, scroll_anim: *Tween_Animation(s32)) {
-    if (ui.hot_last_frame != ui_id && ui.hot_last_frame != scrollbar_id) || !mouse_pointer_is_within(rect) return;
+    if !draw_handles_input || (ui.hot_last_frame != ui_id && ui.hot_last_frame != scrollbar_id) || !mouse_pointer_is_within(rect) return;
 
     if is_hovering_over(ui_id) then set_pointer_image(.PRESSABLE);
     if mouse.scroll_y_delta == 0 return;
@@ -3877,6 +3884,8 @@ draw_scrollbar :: (main_rect: Rect, content_height: float, scroll: s32, scroll_t
     if scrollbar.h < 5 then scrollbar.h = 5;  // don't make it too tiny
 
     #if !draw {
+        if !draw_handles_input return scroll_target;
+
         pressed := maybe_set_hot_or_active(ui_id, area, .NORMAL, .left);
         if ui.active != ui_id || (!pressed && !mouse.left.is_down) return scroll_target;
 
@@ -3964,7 +3973,7 @@ draw_button :: (font: *Simp.Dynamic_Font, label: string, color: Color, text_colo
     pen := Vector2.{ x = button.x + padding_h, y = button.y + (button.h - font.character_height) / 2 + 3 * dpi_scale };
     Simp.draw_prepared_text(font, xx pen.x, xx pen.y, xx text_color);
 
-    return ui.active_last_frame == button_ui_id && mouse_pointer_is_within(button) && mouse.left.just_released, button.w;
+    return draw_handles_input && ui.active_last_frame == button_ui_id && mouse_pointer_is_within(button) && mouse.left.just_released, button.w;
 }
 
 Button_Alignment :: enum {
@@ -4039,7 +4048,7 @@ is_child :: (ui_id: Ui_Id, parent_id: Ui_Id) -> bool {
 }
 
 maybe_set_hot_or_active :: (ui_id: Ui_Id, rect: Rect, pointer_image: Pointer_Image, mouse_buttons: enum_flags { left; middle; right; } = .left|.middle|.right) -> became_active: bool {
-    if !is_valid(rect) || !mouse_pointer_is_within(rect) return false;
+    if !draw_handles_input || !is_valid(rect) || !mouse_pointer_is_within(rect) return false;
 
     just_clicked := (mouse_buttons & .left   && mouse.left.just_pressed)  ||
                     (mouse_buttons & .right  && mouse.right.just_pressed) ||
@@ -4056,6 +4065,7 @@ maybe_set_hot_or_active :: (ui_id: Ui_Id, rect: Rect, pointer_image: Pointer_Ima
 }
 
 is_hovering_over :: (ui_id: Ui_Id) -> bool {
+    if !draw_handles_input return false;
     return (ui.hot_last_frame == ui_id && ui.active == .none) || ui.active == ui_id;
 }
 
@@ -4109,6 +4119,8 @@ show_status_bar := true;
 
 
 #scope_file
+
+draw_handles_input: bool;
 
 ui: struct {
     active: Ui_Id = .none;

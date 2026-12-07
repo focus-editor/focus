@@ -1,4 +1,10 @@
 main :: () {
+    do_initial_setup();
+    run_main_loop();
+    do_teardown();
+}
+
+do_initial_setup :: () {
     #if DEBUG && OS != .LINUX {
         UA :: #import "Unmapping_Allocator";
         context.allocator = UA.get_unmapping_allocator();
@@ -39,7 +45,6 @@ main :: () {
 
     init_file_tables();
     init_file_watcher();
-    defer deinit_file_watcher();
 
     init_editors();
     init_buffers();
@@ -75,10 +80,8 @@ main :: () {
     platform_apply_config();
     Simp.set_color_map(COLOR_MAP);
 
-    #if OS == .MACOS {
-        // On macOS, attempting to maximize the window before a frame has been drawn results in a crash, so we delay it until the end of the first frame.
-        should_maximize := context.config.settings.maximize_on_start;
-    } else {
+    #if OS != .MACOS {
+        // On macOS, attempting to maximize the window before a frame has been drawn results in a crash, so we delay it until the end of the first frame
         if context.config.settings.maximize_on_start then platform_maximize_window(window);
     }
     #if OS == .WINDOWS {
@@ -97,7 +100,6 @@ main :: () {
 
     // Init logger after we know the session dir and the config
     init_logger();
-    defer deinit_logger();  // closes log file handles
 
     #if CPU == .X64 {
         if !check_feature(cpu_info.feature_leaves, x86_Feature_Flag.AES) then log_error("CPU doesn't support AES instructions. A slower hash function will be used.");
@@ -108,49 +110,45 @@ main :: () {
     // Requires the session to be created and the configs to be loaded
     start_workspace_scan();
 
+    // Start a timer to redraw regularly so that we don't wait for input to display something that's changed externally.
+    // This timer is fired less often than the cursor timer.
+    platform_set_refresh_timer(window);
+
     dpi_scale = platform_get_dpi_scale(window);
     refresh_fonts();
-    previous_line_height := get_line_height();
+}
 
-    window_has_focus := true;
-    window_resized   := false;
+do_teardown :: () {
+    deinit_logger();  // closes log file handles
+    deinit_file_watcher();
+}
 
+
+run_main_loop :: () {
     shift_key: struct {
         last_press:   Apollo_Time = #run to_apollo(-1);
         last_release: Apollo_Time = #run to_apollo(-1);
         press_count := 0;
     };
 
-    // Start a timer to redraw regularly so that we don't wait for input to display something that's changed externally.
-    // This timer is fired less often than the cursor timer.
-    platform_set_refresh_timer(window);
+    #if OS == .MACOS {
+        should_maximize := context.config.settings.maximize_on_start;
+    }
 
     while true {
-        if !redraw_requested platform_wait_message();
-
+        allow_window_event_redraw = true;
+        if !redraw_requested then platform_wait_message();
         Input.update_window_events();
+        allow_window_event_redraw = false;
 
-        current_time := current_time_monotonic();
-        frame_dt   = min(to_float64_seconds(current_time - frame_time), MAX_FRAME_DT);
-        frame_time = current_time;
-        frame_time64 = to_float64_seconds(frame_time);
+        update_frame_time();
 
         for Input.get_window_resizes() {
-            Simp.update_window(it.window);
-            if (it.window == window) {
-                should_update := dont_ignore_next_window_resize || ((it.width != window_width) || (it.height != window_height));
-                window_width = it.width;
-                window_height = it.height;
-                if should_update {
-                    screen = make_rect(0, 0, window_width, window_height);
-                    new_dpi_scale := platform_get_dpi_scale(window);
-                    if new_dpi_scale != dpi_scale {
-                        dpi_scale = new_dpi_scale;
-                        refresh_fonts();
-                    }
-                    dont_ignore_next_window_resize = false;
-                }
-                window_resized = true;
+            if it.window == window && (dont_ignore_next_window_resize || it.width != window_width || it.height != window_height) {
+                update_window_size(it.width, it.height);
+                dont_ignore_next_window_resize = false;
+            } else {
+                Simp.update_window(it.window);
             }
         }
 
@@ -160,13 +158,9 @@ main :: () {
         update_mouse_state();
 
         redraw_requested = false;
-        window_resized   = false;
-        window_has_focus = Input.input_application_has_focus;  // so that we always redraw when the window first loses focus
 
         workspace_update();
         finder_update();
-
-        adjust_viewports_for_line_height_change(*previous_line_height);
 
         for * editor : open_editors {
             editor.cursor_moved = false;
@@ -192,19 +186,18 @@ main :: () {
 
                     // Double shift click
                     if context.config.settings.double_shift_to_search_in_workspace && event.key_code == .SHIFT {
-                        using shift_key;
-                        if !event.key_pressed then last_release = frame_time;
+                        if !event.key_pressed then shift_key.last_release = frame_time;
                         if event.key_pressed && only_shift_pressed(event.modifier_flags) {
-                            if last_press < last_release && press_count > 0 && to_float64_seconds(frame_time - last_press) < 0.2 {
+                            if shift_key.last_press < shift_key.last_release && shift_key.press_count > 0 && to_float64_seconds(frame_time - shift_key.last_press) < 0.2 {
                                 if finder_is_open() then finder_close();
                                 else finder_open_from_editor();
-                                press_count = 0;
+                                shift_key.press_count = 0;
                             } else {
-                                press_count = 1;
+                                shift_key.press_count = 1;
                             }
-                            last_press = frame_time;
+                            shift_key.last_press = frame_time;
                         }
-                        if event.key_pressed then last_press = frame_time;
+                        if event.key_pressed then shift_key.last_press = frame_time;
                     }
 
                 case .DRAG_AND_DROP_FILES;
@@ -280,11 +273,12 @@ main :: () {
 
         build_system_update();
         maybe_revert_temporary_theme();
-        adjust_viewports_for_line_height_change(*previous_line_height);
+
         refresh_open_buffers();
         do_registry_cleanup();
 
         draw_frame();
+        just_dropped_files = .[];
 
         pointer_end_frame();
 
@@ -310,12 +304,45 @@ main :: () {
             sleep_milliseconds(2);
         }
     }
+}
 
-    #if DEBUG_MEMORY_LEAKS {
-        log("========= LEAK REPORT =========\n");
-        report := make_leak_report();
-        log_leak_report(report);
-        log("========= END OF REPORT =======\n");
+redraw_window :: () {
+    if !allow_window_event_redraw return;
+    allow_window_event_redraw = false;
+    defer allow_window_event_redraw = true;
+
+    width, height := Simp.get_render_dimensions(window);
+    if width < MIN_WINDOW_WIDTH || height < MIN_WINDOW_HEIGHT return;
+
+    for * editor : open_editors {
+        if get_buffer(editor.buffer_id).dirty {
+            redraw_requested = true;
+            return;
+        }
+    }
+
+    auto_release_temp();
+    update_frame_time();
+    update_window_size(width, height);
+    draw_frame(handle_input = false);
+}
+
+update_frame_time :: () {
+    current_time := current_time_monotonic();
+    frame_dt   = min(to_float64_seconds(current_time - frame_time), MAX_FRAME_DT);
+    frame_time = current_time;
+    frame_time64 = to_float64_seconds(frame_time);
+}
+
+update_window_size :: (w: s64, h: s64) {
+    window_width  = w;
+    window_height = h;
+    Simp.update_window(window);
+    screen = make_rect(0, 0, window_width, window_height);
+    new_dpi_scale := platform_get_dpi_scale(window);
+    if new_dpi_scale != dpi_scale {
+        dpi_scale = new_dpi_scale;
+        refresh_fonts();
     }
 }
 
@@ -719,37 +746,6 @@ ctrl_or_cmd_pressed :: inline () -> bool {
     }
 }
 
-adjust_viewports_for_line_height_change :: (previous_line_height: *float) {
-    current_line_height := get_line_height();
-    if current_line_height == previous_line_height.* return;
-
-    if previous_line_height.* > 0 {
-        scale := current_line_height / previous_line_height.*;
-
-        for * editor : open_editors {
-            editor.viewport.glue_point.offset_within_line =
-                xx (editor.viewport.glue_point.offset_within_line * scale);
-
-            editor.viewport.top = xx (editor.viewport.top * scale);
-            editor.viewport.scroll_y.target = editor.viewport.top;
-        }
-    }
-
-    previous_line_height.* = current_line_height;
-}
-
-update_window_size :: (w: s64, h: s64) {
-    window_width  = w;
-    window_height = h;
-    Simp.update_window(window);
-    screen = make_rect(0, 0, window_width, window_height);
-    new_dpi_scale := platform_get_dpi_scale(window);
-    if new_dpi_scale != dpi_scale {
-        dpi_scale = new_dpi_scale;
-        refresh_fonts();
-    }
-}
-
 current_time_consensus_backwards_compatible :: () -> Apollo_Time {
     #if WINDOWS7 {
         #assert OS == .WINDOWS;
@@ -1092,6 +1088,8 @@ DOUBLE_CLICK_TOLERANCE :: 2;    // how many pixels between the click locations a
 
 #scope_file
 
+allow_window_event_redraw := false;
+
 MODS_NONE           :: #run Mods.{}.packed;
 MODS_CTRL           :: #run Mods.{ ctrl_pressed  = true }.packed;
 MODS_ALT            :: #run Mods.{ alt_pressed   = true }.packed;
@@ -1101,5 +1099,3 @@ MODS_CTRL_SHIFT     :: #run Mods.{ ctrl_pressed = true, shift_pressed = true }.p
 MODS_CTRL_ALT       :: #run Mods.{ ctrl_pressed = true, alt_pressed   = true }.packed;
 MODS_CTRL_ALT_SHIFT :: #run Mods.{ ctrl_pressed = true, alt_pressed   = true, shift_pressed = true }.packed;
 
-
-DEBUG_MEMORY_LEAKS :: false;
