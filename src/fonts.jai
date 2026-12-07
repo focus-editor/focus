@@ -88,6 +88,7 @@ refresh_fonts :: () {
         Simp.prepare_text(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
     }
 
+    update_editor_line_height();
 }
 
 get_font_line_height :: inline (role: Font_Role) -> float {
@@ -100,10 +101,6 @@ get_char_size :: inline () -> float {
 
 get_char_x_advance :: inline () -> float {
     return cast(float) get_font(.editor).x_advance;
-}
-
-get_line_height :: inline () -> float {
-    return floor(get_font_line_height(.editor) * cast(float) context.config.settings.line_height_scale_percent / 100.0);
 }
 
 get_scrollbar_width :: inline () -> float {

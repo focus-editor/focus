@@ -2368,6 +2368,28 @@ viewport_glue_to_point :: (editor: *Editor, buffer: Buffer) -> changed: bool {
     return top != old_top;
 }
 
+get_line_height :: inline () -> float {
+    return editor_line_height;
+}
+
+update_editor_line_height :: () {
+    if !get_font(.editor) return;
+
+    new_height := floor(get_font_line_height(.editor) * cast(float) context.config.settings.line_height_scale_percent / 100.0);
+    if new_height == editor_line_height return;
+
+    if editor_line_height > 0 {
+        scale := new_height / editor_line_height;
+        for * editor : open_editors {
+            editor.viewport.glue_point.offset_within_line = xx (editor.viewport.glue_point.offset_within_line * scale);
+            editor.viewport.top = xx (editor.viewport.top * scale);
+            editor.viewport.scroll_y.target = editor.viewport.top;
+        }
+    }
+
+    editor_line_height = new_height;
+}
+
 update_active_editor :: (editor_id: Editor_Id) {
     if editor_id < 0 {
         editors.last_active_editor_id = -1;
@@ -5058,6 +5080,8 @@ global_config_buffer_id: Buffer_Id = -1;
 global_troubleshooting_buffer_id: Buffer_Id = -1;
 
 #scope_file
+
+editor_line_height: float;
 
 cursor_blink_start: Apollo_Time;
 cursors_blinking := false;

@@ -1014,7 +1014,7 @@ backend_tweak_projection_matrix :: (m: *Matrix4) {
     }
 }
 
-#if !use_sdl || OS == .MACOS {
+#if !use_sdl && OS == .MACOS {
     Backend_Platform_Specific :: struct {
         // @Incomplete
     }
