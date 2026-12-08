@@ -1,4 +1,4 @@
-commands_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+commands_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
     return dialog_handle_event(*commands_dialog, event);
 }
 
@@ -22,7 +22,7 @@ commands_execute_selected :: (placement: Editor_Placement = .in_place) {
         handled := handle_common_editor_action(action, placement);
         if !handled {
             editor, buffer := get_active_editor_and_buffer();
-            active_editor_handle_event(editor, buffer, Input.Event.{}, action);
+            active_editor_handle_event(editor, buffer, null, action);
         }
     }
 }

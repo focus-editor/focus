@@ -1,5 +1,6 @@
-dialog_handle_event :: (using dialog: *Generic_Choice_Dialog, event: Input.Event) -> handled: bool {
-    if event.type == .KEYBOARD && event.key_pressed {
+dialog_handle_event :: (using dialog: *Generic_Choice_Dialog, event: *SDL_Event) -> handled: bool {
+    if !event return false;
+    if event.type == .KEY_DOWN {
         action, mapping := map_event_to_action(event, Action_Open_File_Dialog);
         if action == {
             case .escape;                   #through;
@@ -35,8 +36,7 @@ dialog_handle_event :: (using dialog: *Generic_Choice_Dialog, event: Input.Event
         return handled;
 
     } else if event.type == .TEXT_INPUT {
-        char := event.utf32;
-        text_input_type_char(*dialog.input, char);
+        text_input_type_text(*dialog.input, event.text.text);
         refresh_dialog_entries(dialog);
         return true;
     }
@@ -99,7 +99,7 @@ move_dialog_cursor :: (using dialog: *Generic_Choice_Dialog, delta: s64, wrap :=
     if on_move then on_move();
 }
 
-maybe_handle_dialog_input_event :: (dialog: *Generic_Choice_Dialog, using input: *Text_Input, event: Input.Event) -> handled: bool {
+maybe_handle_dialog_input_event :: (dialog: *Generic_Choice_Dialog, using input: *Text_Input, event: *SDL_Event) -> handled: bool {
     input_text := copy_temporary_string(to_string(text));
     handled := text_input_handle_event(input, event);
     if handled {

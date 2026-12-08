@@ -1,9 +1,10 @@
-open_file_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+open_file_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
+    if !event return false;
     using open_file_dialog;
 
     open_file_dialog_maybe_refresh_entries();
 
-    if event.type == .KEYBOARD && event.key_pressed {
+    if event.type == .KEY_DOWN {
         action := map_event_to_action(event, Action_Open_File_Dialog);
         if action == {
             case .escape;                   #through;
@@ -47,9 +48,7 @@ open_file_dialog_handle_event :: (event: Input.Event) -> handled: bool {
         handled := maybe_handle_text_input_event(*input, event);
         return handled;
     } else if event.type == .TEXT_INPUT {
-        char := event.utf32;
-
-        text_input_type_char(*open_file_dialog.input, char);
+        text_input_type_text(*open_file_dialog.input, event.text.text);
         refresh_entries(clear_input = false);
         return true;
     }
@@ -332,7 +331,7 @@ construct_open_file_dialog_filter :: (query: string) -> Fuzzy_Filter {
 
 #scope_file
 
-maybe_handle_text_input_event :: (using input: *Text_Input, event: Input.Event) -> handled: bool {
+maybe_handle_text_input_event :: (using input: *Text_Input, event: *SDL_Event) -> handled: bool {
     input_text := copy_temporary_string(to_string(text));
     handled := text_input_handle_event(input, event);
     if handled {

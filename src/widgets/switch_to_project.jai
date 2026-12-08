@@ -1,4 +1,4 @@
-switch_to_project_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+switch_to_project_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
     return dialog_handle_event(*switch_to_project_dialog, event);
 }
 

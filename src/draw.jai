@@ -2,21 +2,8 @@ draw_frame :: (handle_input := true) {
     draw_handles_input = handle_input;
     defer draw_handles_input = true;
 
-    #if OS == .WINDOWS {
-        /*
-         * On Windows, drawing to an OpenGL window while the window is minimized seems to be causing
-         * DCs to be created continously until the window is restored (at a rate of ~3/second from my
-         * observations). I'm not sure *WHY* this happens, I don't see any code in either Focus or
-         * any of the modules it uses that would cause this. I suspect "driver magic" to be at play
-         * here.
-         *
-         * We can work-around this by simply not drawing while the window is minimized.
-         *
-         * - ileonte, 2024.12.28
-         */
-
-        if Input.window_minimized return;
-    }
+    if SDL_GetWindowFlags(window) & .MINIMIZED return;
+    if window_width < MIN_WINDOW_WIDTH || window_height < MIN_WINDOW_HEIGHT return;
 
     {
         c := map_color_to_vec4(Color.BACKGROUND_1);
@@ -893,7 +880,9 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
     maybe_set_hot_or_active(ui_id, rect, .TEXT_SELECT);
 
     active_editor_id := get_active_editor_id();
-    editor_is_active := editor_id == active_editor_id && Input.input_application_has_focus;
+
+    window_has_focus := (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    editor_is_active := editor_id == active_editor_id && window_has_focus;
 
     char_x_advance := get_char_x_advance();
     line_height := get_line_height();

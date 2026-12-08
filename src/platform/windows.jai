@@ -52,11 +52,6 @@ platform_get_centered_window_dimensions :: (open_on_biggest: bool) -> s32, s32, 
     return x, y, w, h;
 }
 
-platform_create_window :: () {
-    window = create_window(window_width, window_height, window_generic_title, window_x, window_y, background_color_rgb = color_as_3_floats(Color.BACKGROUND_0));
-    platform_set_border_color();
-}
-
 platform_maximize_window :: (window: Window_Type) {
     ShowWindow(window, SW_MAXIMIZE);
 }
@@ -133,7 +128,7 @@ platform_get_save_file_name :: (file_name := "") -> string /* temp */, success: 
 
     ofn: OPENFILENAMEW;
     ofn.lStructSize = size_of(OPENFILENAMEW);
-    ofn.hwndOwner   = window;
+    ofn.hwndOwner   = get_window_hwnd();
     ofn.lpstrFile   = buffer.data;
     ofn.nMaxFile    = buffer.count;
     ofn.lpstrTitle  = utf8_to_wide(tprint("Choose where to save '%'", name),, allocator = temp);
@@ -236,6 +231,9 @@ platform_path_contains :: inline (path: string, subpath: string) -> bool {
 }
 
 platform_set_border_color :: () {
+    hwnd := get_window_hwnd();
+    if !hwnd return;
+
     using DwmAttribute;
     col : u32 = 0xFFFFFFFF;
     if context.config.settings.colored_titlebar {
@@ -249,10 +247,10 @@ platform_set_border_color :: () {
         col |= g << 8;
         col |= r;
     }
-    DwmSetWindowAttribute(window, CAPTION_COLOR, *col, size_of(u32));
+    DwmSetWindowAttribute(hwnd, CAPTION_COLOR, *col, size_of(u32));
 
     darkmode := ifx context.config.settings.dark_titlebar then 1 else 0;
-    DwmSetWindowAttribute(window, USE_IMMERSIVE_DARK_MODE, *darkmode, size_of(type_of(darkmode)));
+    DwmSetWindowAttribute(hwnd, USE_IMMERSIVE_DARK_MODE, *darkmode, size_of(type_of(darkmode)));
 }
 
 platform_show_cursor :: (show: bool) {
@@ -274,6 +272,12 @@ platform_get_troubleshooting_info :: () -> string {
 
 cursor_shown : s32 = 1;
 fonts_dir: string;
+
+get_window_hwnd :: () -> HWND {
+    if !window return null;
+    props := SDL_GetWindowProperties(window);
+    return cast(HWND) SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, null);
+}
 
 monitor_enum_proc :: (hMonitor: HMONITOR, hdc: HDC, rect: *RECT, data: LPARAM) -> BOOL #c_call {
     monitor : Monitor = ---;

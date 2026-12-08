@@ -29,10 +29,12 @@ deinit_finder :: () {
     finder.initted = false;
 }
 
-finder_handle_event :: (event: Input.Event) -> handled: bool {
+finder_handle_event :: (event: *SDL_Event) -> handled: bool {
+    if !event return false;
+
     using finder;
 
-    if event.type == .KEYBOARD && event.key_pressed {
+    if event.type == .KEY_DOWN {
         handled := text_input_handle_event(get_active_input(), event);
         if handled { start_new_search(); return true; }
 
@@ -76,7 +78,7 @@ finder_handle_event :: (event: Input.Event) -> handled: bool {
         return false;
 
     } else if event.type == .TEXT_INPUT {
-        text_input_type_char(get_active_input(), event.utf32);
+        text_input_type_text(get_active_input(), event.text.text);
         start_new_search();
         return true;
     }

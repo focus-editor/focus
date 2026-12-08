@@ -1,8 +1,11 @@
 INVALID_KEYMAP_ACTION :: 0xFFFF;
 
-map_event_to_action :: (event: Input.Event, $Action: Type) -> Action, Key_Mapping {
+map_event_to_action :: (event: *SDL_Event, $Action: Type) -> Action, Key_Mapping {
     invalid_action := cast(Action) INVALID_KEYMAP_ACTION;
-    if event.type != .KEYBOARD || !event.key_pressed return invalid_action, .{};
+    if !event || event.type != .KEY_DOWN return invalid_action, .{};
+
+    key  := binding_key(event.key.key);
+    mods := event_mods(event);
 
     using key_sequence_input;
 
@@ -21,7 +24,7 @@ map_event_to_action :: (event: Input.Event, $Action: Type) -> Action, Key_Mappin
 
         combo := it.key_sequence[active_sequence_length];
 
-        if combo.key_code == xx event.key_code && combo.mods.packed == (event.modifier_flags.packed | combo.ignore.packed) {
+        if binding_key_matches(combo.key_code, key) && combo.mods == (mods | combo.ignore) {
             if it.key_sequence.count == active_sequence_length + 1 {
                 // print("Found match. Action type: %. Action: %\n", Action, cast(Action) it.action);
                 return cast(Action) it.action, it;
@@ -36,8 +39,11 @@ map_event_to_action :: (event: Input.Event, $Action: Type) -> Action, Key_Mappin
     return invalid_action, .{};
 }
 
-map_key_release_to_hold_actions :: (event: Input.Event, $Action: Type) -> [] Action /* temporary storage */ {
-    if event.type != .KEYBOARD || event.key_pressed return .[];
+map_key_release_to_hold_actions :: (event: *SDL_Event, $Action: Type) -> [] Action /* temporary storage */ {
+    if !event || event.type != .KEY_UP return .[];
+
+    key  := binding_key(event.key.key);
+    mods := event_mods(event);
 
     actions: [..] Action;
     actions.allocator = temp;
@@ -46,12 +52,8 @@ map_key_release_to_hold_actions :: (event: Input.Event, $Action: Type) -> [] Act
         if it.action_type != Action continue;
         combo := it.matched_mapping.key_sequence[it.matched_mapping.key_sequence.count-1];
 
-        if combo.key_code == cast(u32) event.key_code ||
-          (event.key_code == .SHIFT && combo.mods.shift_pressed    && !combo.ignore.shift_pressed)    ||
-          (event.key_code == .CTRL  && combo.mods.ctrl_pressed     && !combo.ignore.ctrl_pressed)     ||
-          (event.key_code == .ALT   && combo.mods.alt_pressed      && !combo.ignore.alt_pressed)      ||
-          (event.key_code == .CMD   && combo.mods.cmd_meta_pressed && !combo.ignore.cmd_meta_pressed)
-        {
+        required_mods := combo.mods & ~combo.ignore;
+        if binding_key_matches(combo.key_code, key) || (mods & required_mods) != required_mods {
             // We have released a button that's part of the key combo which activated this action
             array_add(*actions, cast(Action) it.matched_mapping.action);
             remove it;  // actually remove the action from the active actions
@@ -88,13 +90,13 @@ key_combo_strings :: (combo: Key_Combo) -> [] string /* temp */ {
     array_reserve(*keys, 5);  // modifiers + key
 
     #if OS == .LINUX {
-        if combo.mods.cmd_meta_pressed then array_add(*keys, "Meta");
+        if combo.mods & SDL_KMOD_GUI then array_add(*keys, "Meta");
     }
-    if combo.mods.ctrl_pressed  then array_add(*keys, "Ctrl");
-    if combo.mods.alt_pressed   then array_add(*keys, "Alt");
-    if combo.mods.shift_pressed then array_add(*keys, "Shift");
+    if combo.mods & SDL_KMOD_CTRL  then array_add(*keys, "Ctrl");
+    if combo.mods & SDL_KMOD_ALT   then array_add(*keys, "Alt");
+    if combo.mods & SDL_KMOD_SHIFT then array_add(*keys, "Shift");
     #if OS == .MACOS {
-        if combo.mods.cmd_meta_pressed then array_add(*keys, "Cmd");
+        if combo.mods & SDL_KMOD_GUI then array_add(*keys, "Cmd");
     }
 
     key_name := keymap_map_key_code_to_string(combo.key_code);
@@ -105,8 +107,8 @@ key_combo_strings :: (combo: Key_Combo) -> [] string /* temp */ {
 key_sequence_matches :: (s1: [] Key_Combo, s2: [] Key_Combo) -> bool {
     for 0 .. min(s1.count, s2.count)-1 {
         c1, c2 := s1[it], s2[it];
-        ignore_mask := c1.ignore.packed | c2.ignore.packed;
-        if (c1.key_code != c2.key_code) || (c1.mods.packed | ignore_mask != c2.mods.packed | ignore_mask) return false;
+        ignore_mask := c1.ignore | c2.ignore;
+        if (c1.key_code != c2.key_code) || (c1.mods | ignore_mask != c2.mods | ignore_mask) return false;
     }
     return true;
 }
@@ -129,19 +131,14 @@ key_sequence_for_action_as_string :: (action: $T) -> string /* temp */ {
     return builder_to_string(*b,, allocator = temp);
 }
 
-key_sequence_input_process_event :: (event: Input.Event, handled: bool) -> handled: bool {
+key_sequence_input_process_event :: (event: *SDL_Event, handled: bool) -> handled: bool {
     using key_sequence_input;
 
     // Modifier keys pressed by themselves should't reset key sequence
-    key_combo_event := event.type == .KEYBOARD && event.key_pressed &&
-                       event.key_code != .ALT && event.key_code != .CTRL && event.key_code != .SHIFT &&
-                       event.key_code != .CMD && event.key_code != .META;
+    key_combo_event := event.type == .KEY_DOWN && !(SDLK_LCTRL <= event.key.key && event.key.key <= SDLK_RGUI);
 
     if handled || (key_combo_event && !new_multipart_matches) || active_widget != active_global_widget {
-        // Reset current key sequence
-        array_reset_keeping_memory(*potential_multipart_matches);
-        array_reset_keeping_memory(*new_multipart_matches);
-        active_sequence_length = 0;
+        reset_key_sequence_input();
     }
 
     if new_multipart_matches {
@@ -162,6 +159,40 @@ key_sequence_input_process_event :: (event: Input.Event, handled: bool) -> handl
 
 key_sequence_input_in_progress :: inline () -> bool {
     return key_sequence_input.potential_multipart_matches.count > 0;
+}
+
+event_mods :: (event: *SDL_Event) -> SDL_Keymod {
+    if !event || (event.type != .KEY_DOWN && event.type != .KEY_UP) return 0;
+
+    raw := event.key.mod;
+    mods: SDL_Keymod;
+    if raw & SDL_KMOD_SHIFT then mods |= SDL_KMOD_SHIFT;
+    if raw & SDL_KMOD_CTRL  then mods |= SDL_KMOD_CTRL;
+    if raw & SDL_KMOD_ALT   then mods |= SDL_KMOD_ALT;
+    if raw & SDL_KMOD_GUI   then mods |= SDL_KMOD_GUI;
+    return mods;
+}
+
+binding_key :: (key: SDL_Keycode) -> SDL_Keycode {
+    if key == {
+        case SDLK_RSHIFT; return SDLK_LSHIFT;
+        case SDLK_RCTRL;  return SDLK_LCTRL;
+        case SDLK_RALT;   return SDLK_LALT;
+        case SDLK_RGUI;   return SDLK_LGUI;
+    }
+    return key;
+}
+
+binding_key_matches :: (configured: SDL_Keycode, pressed: SDL_Keycode) -> bool {
+    // Preserve the existing Plus shortcut on keyboards with an =/+ key.
+    return configured == pressed || (configured == SDLK_PLUS && pressed == SDLK_EQUALS);
+}
+
+reset_key_sequence_input :: () {
+    using key_sequence_input;
+    array_reset_keeping_memory(*potential_multipart_matches);
+    array_reset_keeping_memory(*new_multipart_matches);
+    active_sequence_length = 0;
 }
 
 #scope_file
@@ -206,11 +237,11 @@ Typed_Key_Mapping :: struct {
 }
 
 Key_Combo :: struct {
-    key_code: u32;
-    mods: Mods;
-    ignore: Mods;
+    key_code: SDL_Keycode;
+    mods:     SDL_Keymod;
+    ignore:   SDL_Keymod;
 }
 
 operator== :: (a: Key_Combo, b: Key_Combo) -> bool {
-    return a.key_code == b.key_code && a.mods.packed == b.mods.packed && a.ignore.packed == b.ignore.packed;
+    return a.key_code == b.key_code && a.mods == b.mods && a.ignore == b.ignore;
 }

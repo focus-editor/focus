@@ -54,16 +54,8 @@ do_initial_setup :: () {
     load_configs_and_start_session(focus_executable_args);
     should_reload_workspace = false;
 
-    // Create window
-    window_x, window_y, window_width, window_height = platform_get_centered_window_dimensions(context.config.settings.open_on_the_biggest_monitor);
-
-    if context.config.settings.window_width  > 0 then window_width  = xx context.config.settings.window_width;
-    if context.config.settings.window_height > 0 then window_height = xx context.config.settings.window_height;
-    if context.config.settings.window_x != -1000 then window_x      = xx context.config.settings.window_x;
-    if context.config.settings.window_y != -1000 then window_y      = xx context.config.settings.window_y;
-
-    window_generic_title = ifx DEBUG then "Focus (debug mode)" else "Focus";
-    platform_create_window();
+    window_generic_title = ifx DEBUG then "Focus (DEBUG MODE)" else "Focus";
+    create_main_window();
 
     {
         editor_id := get_visible_editor_id(editors.active_pane);
@@ -75,24 +67,7 @@ do_initial_setup :: () {
     init_workspace();
     init_build_system();
 
-    // This may generate window resize events if DPI/scaling settings need to be
-    // applied, so make sure to only call it after the window is created.
-    platform_apply_config();
     Simp.set_color_map(COLOR_MAP);
-
-    #if OS != .MACOS {
-        // On macOS, attempting to maximize the window before a frame has been drawn results in a crash, so we delay it until the end of the first frame
-        if context.config.settings.maximize_on_start then platform_maximize_window(window);
-    }
-    #if OS == .WINDOWS {
-        // A hacky workaround to display the dark title bar properly. Nothing else we've tried worked
-        if context.config.settings.dark_titlebar && !context.config.settings.maximize_on_start {
-            ShowWindow(window, SW_HIDE);
-            ShowWindow(window, SW_SHOW);
-        }
-    }
-
-    platform_enable_drag_and_drop(window);
 
     window_width, window_height = Simp.get_render_dimensions(window);
     screen = make_rect(0, 0, window_width, window_height);
@@ -110,53 +85,39 @@ do_initial_setup :: () {
     // Requires the session to be created and the configs to be loaded
     start_workspace_scan();
 
-    // Start a timer to redraw regularly so that we don't wait for input to display something that's changed externally.
-    // This timer is fired less often than the cursor timer.
-    platform_set_refresh_timer(window);
-
-    dpi_scale = platform_get_dpi_scale(window);
+    dpi_scale = get_window_display_scale();
     refresh_fonts();
+
+    check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
+    if context.config.settings.maximize_on_start then SDL_MaximizeWindow(window);
+    check_sdl(SDL_StartTextInput(window), "SDL_StartTextInput");
 }
 
 do_teardown :: () {
     deinit_logger();  // closes log file handles
     deinit_file_watcher();
+
+    SDL_StopTextInput(window);
+    SDL_GL_DestroyContext(gl_context);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
 }
 
-
 run_main_loop :: () {
-    shift_key: struct {
-        last_press:   Apollo_Time = #run to_apollo(-1);
-        last_release: Apollo_Time = #run to_apollo(-1);
-        press_count := 0;
-    };
+    window_id := SDL_GetWindowID(window);
 
-    #if OS == .MACOS {
-        should_maximize := context.config.settings.maximize_on_start;
-    }
+    last_shift_press: u64;
+    shift_released := true;
 
     while true {
-        allow_window_event_redraw = true;
-        if !redraw_requested then platform_wait_message();
-        Input.update_window_events();
-        allow_window_event_redraw = false;
-
-        update_frame_time();
-
-        for Input.get_window_resizes() {
-            if it.window == window && (dont_ignore_next_window_resize || it.width != window_width || it.height != window_height) {
-                update_window_size(it.width, it.height);
-                dont_ignore_next_window_resize = false;
-            } else {
-                Simp.update_window(it.window);
-            }
+        if !redraw_requested {
+            timeout_ms := cast(s32) ifx cursors_blinking then 50 else 1000;
+            allow_window_event_redraw = true;
+            SDL_WaitEventTimeout(null, timeout_ms);
+            allow_window_event_redraw = false;
         }
 
-        // Don't do anything when window is resized to a size that's too small
-        if window_width < MIN_WINDOW_WIDTH || window_height < MIN_WINDOW_HEIGHT continue;
-
-        update_mouse_state();
-
+        update_frame_time();
         redraw_requested = false;
 
         workspace_update();
@@ -166,99 +127,82 @@ run_main_loop :: () {
             editor.cursor_moved = false;
         }
 
-        // Keyboard and text input events may be generated for the same keypress.
-        // If we handle it as a keyboard event we will need to ignore its text input duplicates
-        num_text_input_events_to_ignore := 0;
+        quit_requested      := false;
+        window_size_changed := false;
 
-        for event : Input.events_this_frame {
+        event: SDL_Event;
+        while true {
+            allow_window_event_redraw = true;
+            got_event := SDL_PollEvent(*event);
+            allow_window_event_redraw = false;
+            if !got_event break;
 
-            // General events
             if event.type == {
                 case .QUIT;
-                    defer_action_quit();
+                    quit_requested = true;
 
-                case .KEYBOARD;
-                    #if OS == .MACOS {
-                        if !event.key_pressed && (event.key_code == .CTRL || event.key_code == .SHIFT || event.key_code == .ALT || event.key_code == .CMD) {
-                            maybe_deactivate_lingering_actions(event.modifier_flags);
-                        }
-                    }
+                case .WINDOW_CLOSE_REQUESTED;
+                    if event.window.windowID == window_id then quit_requested = true;
 
-                    // Double shift click
-                    if context.config.settings.double_shift_to_search_in_workspace && event.key_code == .SHIFT {
-                        if !event.key_pressed then shift_key.last_release = frame_time;
-                        if event.key_pressed && only_shift_pressed(event.modifier_flags) {
-                            if shift_key.last_press < shift_key.last_release && shift_key.press_count > 0 && to_float64_seconds(frame_time - shift_key.last_press) < 0.2 {
-                                if finder_is_open() then finder_close();
-                                else finder_open_from_editor();
-                                shift_key.press_count = 0;
+                case .WINDOW_PIXEL_SIZE_CHANGED;    #through;
+                case .WINDOW_DISPLAY_SCALE_CHANGED;
+                    if event.window.windowID == window_id then window_size_changed = true;
+
+                case .WINDOW_FOCUS_LOST;
+                    if event.window.windowID != window_id continue;
+                    array_reset_keeping_memory(*active_hold_actions);
+                    editor_smooth_scroll.direction = .none;
+                    clear_all_lingering_actions();
+                    reset_key_sequence_input();
+                    last_shift_press = 0;
+                    shift_released = true;
+
+                case .KEY_UP;
+                    if event.key.windowID != window_id continue;
+                    mods := event_mods(*event);
+                    if binding_key(event.key.key) == SDLK_LSHIFT && (mods & SDL_KMOD_SHIFT) == 0 then shift_released = true;
+                    editors_release_hold_actions(*event);
+                    maybe_deactivate_lingering_actions(mods);
+
+                case .KEY_DOWN;
+                    if event.key.windowID != window_id continue;
+
+                    // Handle double shift to search
+                    if context.config.settings.double_shift_to_search_in_workspace &&
+                       !event.key.repeat &&
+                       shift_released &&
+                       binding_key(event.key.key) == SDLK_LSHIFT &&
+                       event_mods(*event) == SDL_KMOD_SHIFT {
+                        shift_released = false;
+                        if last_shift_press != 0 && event.key.timestamp - last_shift_press < 200_000_000 {
+                            if finder_is_open() {
+                                finder_close();
                             } else {
-                                shift_key.press_count = 1;
+                                finder_open_from_editor();
                             }
-                            shift_key.last_press = frame_time;
+                            last_shift_press = 0;
+                            reset_key_sequence_input();
+                            continue;
                         }
-                        if event.key_pressed then shift_key.last_press = frame_time;
+                        last_shift_press = event.key.timestamp;
                     }
 
-                case .DRAG_AND_DROP_FILES;
-                    editors_handle_file_drop(event.files);
+                    if event.key.repeat && key_sequence_input_in_progress() continue;
+
+                    dispatch_input_event(*event);
 
                 case .TEXT_INPUT;
-                    if num_text_input_events_to_ignore {
-                        num_text_input_events_to_ignore -= 1;
-                        continue;
-                    }
+                    if event.text.windowID != window_id || key_sequence_input_in_progress() continue;
+                    dispatch_input_event(*event);
             }
-
-            // Maybe handle a common action that applies to all widgets
-            handled := false;
-            lingering_action_activated_this_frame = false;
-
-            // Pass events to the active widget.
-            // Note that the active widget may change during the frame, so the following events
-            // will be sent to the new widget, that's why we check global widget for each event.
-            if #complete active_global_widget == {
-                case .editors;                      handled = editors_handle_event(event);
-                case .build_panel;                  handled = editors_handle_event(event);
-                case .finder;                       handled = finder_handle_event(event);
-                case .open_file_dialog;             handled = open_file_dialog_handle_event(event);
-                case .delete_file_dialog;           handled = dialog_handle_event(*delete_file_dialog, event);
-                case .go_to_line_dialog;            handled = go_to_line_dialog_handle_event(event);
-                case .switch_to_project_dialog;     handled = switch_to_project_dialog_handle_event(event);
-                case .unsaved_buffers_dialog;       handled = dialog_handle_event(*unsaved_buffers_dialog, event);
-                case .confirm_overwrite_dialog;     handled = dialog_handle_event(*confirm_overwrite_dialog, event);
-                case .commands_dialog;              handled = dialog_handle_event(*commands_dialog, event);
-                case .kill_running_command_dialog;  handled = dialog_handle_event(*kill_running_command_dialog, event);
-                case .theme_dialog;                 handled = theme_dialog_handle_event(event);
-                case .language_dialog;              handled = language_dialog_handle_event(event);
-            }
-
-            if !handled {
-                action := map_event_to_action(event, Action_Editors);
-                handled = handle_common_editor_action(action, event = *event);
-            }
-            if !handled {
-                action := map_event_to_action(event, Action_Build);
-                handled = maybe_execute_a_build_command(action);
-            }
-
-            // Ignore text input events if either we've handled a keyboard event for the same combo or the user holds Ctrl/Cmd/Meta
-            // (can't ignore when Alt/Opt is held because this is sometimes used to type characters)
-            if event.type == .KEYBOARD {
-                if handled {
-                    num_text_input_events_to_ignore = event.text_input_count;
-                } else {
-                    if event.modifier_flags.packed & Mods.{ctrl_pressed=true, cmd_meta_pressed=true}.packed then num_text_input_events_to_ignore = event.text_input_count;
-                    if event.modifier_flags.alt_pressed then num_text_input_events_to_ignore = 0;
-                }
-            }
-
-            handled = key_sequence_input_process_event(event, handled);
-
-            if handled && !lingering_action_activated_this_frame then clear_all_lingering_actions();
         }
 
-        maybe_deactivate_lingering_actions(.{ ctrl_pressed = ctrl_pressed(), shift_pressed = shift_pressed(), alt_pressed = alt_pressed(), cmd_meta_pressed = cmd_meta_pressed() });
+        if window_size_changed {
+            width, height := Simp.get_render_dimensions(window);
+            update_window_size(width, height);
+        }
+
+        if quit_requested then defer_action_quit();
 
         execute_deferred_actions();
 
@@ -280,22 +224,11 @@ run_main_loop :: () {
         draw_frame();
         just_dropped_files = .[];
 
-        pointer_end_frame();
-
         maybe_save_cursor_history();
 
         cleanup_old_config_snapshots();
 
         reset_temporary_storage();
-
-        #if OS == .MACOS {
-            if should_maximize {
-                should_maximize = false;
-                platform_maximize_window(window);
-            }
-        }
-
-        // #if DEBUG FrameMark();
 
         if should_quit break;
 
@@ -304,6 +237,111 @@ run_main_loop :: () {
             sleep_milliseconds(2);
         }
     }
+}
+
+dispatch_input_event :: (event: *SDL_Event) {
+    handled := false;
+    lingering_action_activated_this_frame = false;
+
+    if #complete active_global_widget == {
+        case .editors;                      handled = editors_handle_event(event);
+        case .build_panel;                  handled = editors_handle_event(event);
+        case .finder;                       handled = finder_handle_event(event);
+        case .open_file_dialog;             handled = open_file_dialog_handle_event(event);
+        case .delete_file_dialog;           handled = dialog_handle_event(*delete_file_dialog, event);
+        case .go_to_line_dialog;            handled = go_to_line_dialog_handle_event(event);
+        case .switch_to_project_dialog;     handled = switch_to_project_dialog_handle_event(event);
+        case .unsaved_buffers_dialog;       handled = dialog_handle_event(*unsaved_buffers_dialog, event);
+        case .confirm_overwrite_dialog;     handled = dialog_handle_event(*confirm_overwrite_dialog, event);
+        case .commands_dialog;              handled = dialog_handle_event(*commands_dialog, event);
+        case .kill_running_command_dialog;  handled = dialog_handle_event(*kill_running_command_dialog, event);
+        case .theme_dialog;                 handled = dialog_handle_event(*theme_dialog, event);
+        case .language_dialog;              handled = dialog_handle_event(*language_dialog, event);
+    }
+
+    if !handled && event.type == .KEY_DOWN {
+        action := map_event_to_action(event, Action_Editors);
+        handled = handle_common_editor_action(action, event = event);
+    }
+
+    if !handled && event.type == .KEY_DOWN {
+        action := map_event_to_action(event, Action_Build);
+        handled = maybe_execute_a_build_command(action);
+    }
+
+    handled = key_sequence_input_process_event(event, handled);
+    if handled && !lingering_action_activated_this_frame then clear_all_lingering_actions();
+}
+
+create_main_window :: () {
+    SDL_SetMainReady();
+
+    check_sdl(SDL_Init(.VIDEO), "SDL_Init");
+
+    wake_event_type = SDL_RegisterEvents(1);
+    check_sdl(wake_event_type != 0, "SDL_RegisterEvents");
+
+    check_sdl(SDL_GL_SetAttribute(.CONTEXT_MAJOR_VERSION, 3), "Set GL major version");
+    check_sdl(SDL_GL_SetAttribute(.CONTEXT_MINOR_VERSION, 3), "Set GL minor version");
+    check_sdl(SDL_GL_SetAttribute(.CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE), "Set GL core profile");
+    check_sdl(SDL_GL_SetAttribute(.DOUBLEBUFFER, 1), "Enable GL double buffering");
+
+    settings := context.config.settings;
+    bounds := get_startup_display_bounds(settings.open_on_the_biggest_monitor);
+
+    w: s32 = ifx settings.window_width  > 0 then cast(s32) settings.window_width  else bounds.w * 2 / 3;
+    h: s32 = ifx settings.window_height > 0 then cast(s32) settings.window_height else bounds.h * 2 / 3;
+    x: s32 = ifx settings.window_x != -1000 then cast(s32) settings.window_x else bounds.x + (bounds.w - w) / 2;
+    y: s32 = ifx settings.window_y != -1000 then cast(s32) settings.window_y else bounds.y + (bounds.h - h) / 2;
+
+    window = SDL_CreateWindow(temp_c_string(window_generic_title), w, h, .OPENGL | .RESIZABLE | .HIDDEN | .HIGH_PIXEL_DENSITY);
+    check_sdl(window != null, "SDL_CreateWindow");
+    SDL_SetWindowPosition(window, x, y);
+
+    gl_context = SDL_GL_CreateContext(window);
+    check_sdl(gl_context != null, "SDL_GL_CreateContext");
+
+    platform_set_border_color();
+}
+
+get_startup_display_bounds :: (open_on_biggest: bool) -> SDL_Rect {
+    bounds: SDL_Rect;
+    check_sdl(SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), *bounds), "SDL_GetDisplayBounds");
+    if !open_on_biggest return bounds;
+
+    count: s32;
+    displays := SDL_GetDisplays(*count);
+    if !displays return bounds;
+    defer SDL_free(displays);
+
+    best_area := cast(s64) bounds.w * bounds.h;
+    for 0..count-1 {
+        candidate: SDL_Rect;
+        if !SDL_GetDisplayBounds(displays[it], *candidate) continue;
+
+        area := cast(s64) candidate.w * candidate.h;
+        if area > best_area {
+            bounds = candidate;
+            best_area = area;
+        }
+    }
+
+    return bounds;
+}
+
+get_window_display_scale :: () -> float {
+    scale := SDL_GetWindowDisplayScale(window);
+    return ifx scale > 0 then scale else 1.0;
+}
+
+wake_up_main_thread :: () {
+    event: SDL_Event;
+    event.user.type = wake_event_type;
+    SDL_PushEvent(*event);
+}
+
+check_sdl :: (ok: bool, operation: string) {
+    if !ok then panic_messagebox("% failed: %", operation, SDL_GetErrorString());
 }
 
 redraw_window :: () {
@@ -339,14 +377,14 @@ update_window_size :: (w: s64, h: s64) {
     window_height = h;
     Simp.update_window(window);
     screen = make_rect(0, 0, window_width, window_height);
-    new_dpi_scale := platform_get_dpi_scale(window);
+    new_dpi_scale := get_window_display_scale();
     if new_dpi_scale != dpi_scale {
         dpi_scale = new_dpi_scale;
         refresh_fonts();
     }
 }
 
-handle_common_editor_action :: (action: Action_Editors, placement: Editor_Placement = .in_place, event: *Input.Event = null) -> handled: bool {
+handle_common_editor_action :: (action: Action_Editors, placement: Editor_Placement = .in_place, event: *SDL_Event = null) -> handled: bool {
     if action == {
         case .quit;                                             defer_action_quit();                                return true;
 
@@ -592,96 +630,11 @@ load_configs_and_start_session :: (args: [] string) {
     }
 }
 
-update_mouse_state :: () {
-    x, y := get_mouse_pointer_position(window, false);
-    mouse.pointer.x = xx x;
-    mouse.pointer.y = xx (window_height - y);
-    mouse.moved_this_frame = (mouse.pointer != mouse.previous_position);
-    if mouse.moved_this_frame {
-        platform_show_cursor(true);
-    }
-    mouse.previous_position = mouse.pointer;
-
-    // If the user is spinning a mousewheel the mouse events will not update as fast as the frame rate, so even in
-    // the middle of a spin there will be frames where it is 0.  Additionally, (in Windows 11 at least) when a user
-    // with a laptop swipes with two-fingers on the touchpad, the OS will generate a series of scrollwheel events;
-    // this series decreases over time, but that time extends beyond the point the user is touching the pad.
-    // To take these things into account, we set a wheel mode, and persist it for a short duration even when the
-    // mousewheel reads 0; only when the mousewheel reads 0 for some amount of time do we treat it as finished.
-    // We do not allow the wheel mode to change mid operation: one operation has to finish before another can be
-    // started (i.e. you have to hold ctrl before spinning the wheel if you want to resize the font).
-    persist_scrollmode_duration :: 0.25;
-
-    mouse.scroll_x_delta = 0;
-    mouse.scroll_y_delta = 0;
-
-    if Input.mouse_wheel_delta.vertical || Input.mouse_wheel_delta.horizontal {
-        mouse.last_wheel_time64 = frame_time64;
-        if mouse.wheel_y_mode == .none {
-            #if OS != .MACOS {
-                if ctrl_or_cmd_pressed()  mouse.wheel_y_mode = .sizing_font;
-                else                      mouse.wheel_y_mode = .scrolling;
-            } else {
-                mouse.wheel_y_mode = .scrolling;
-            }
-        }
-    } else if frame_time64 > mouse.last_wheel_time64 + persist_scrollmode_duration {
-        mouse.wheel_y_mode = .none;
-    }
-
-    if mouse.wheel_y_mode == .sizing_font {
-        if Input.mouse_wheel_delta.vertical < 0 {
-            zoom_out();
-        } else if Input.mouse_wheel_delta.vertical > 0 {
-            zoom_in();
-        }
-    } else if mouse.wheel_y_mode == .scrolling {
-        if shift_pressed() {
-            mouse.scroll_x_delta = cast(s32) (cast(float) Input.mouse_wheel_delta.vertical * WHEEL_SENSITIVITY);
-        } else {
-            mouse.scroll_x_delta = cast(s32) (cast(float) Input.mouse_wheel_delta.horizontal * WHEEL_SENSITIVITY);
-            mouse.scroll_y_delta = cast(s32) (cast(float) Input.mouse_wheel_delta.vertical   * WHEEL_SENSITIVITY);
-        }
-    }
-    mouse.smooth_scroll = (mouse.scroll_y_delta % 120) == 0;  // @Robustness: hard-coded typical delta, but it really should be ok for now
-    if !context.config.settings.smooth_scrolling then mouse.smooth_scroll = false;
-
-    update_button :: (button: *Mouse_Button_State, key: Input.Key_Code) {
-        button.is_down       = key_state(key) & .DOWN  != 0;  // NOTE: this doesn't include just_pressed!
-        button.just_pressed  = key_state(key) & .START != 0;
-        button.just_released = key_state(key) & .END   != 0;
-
-        if button.just_pressed {
-            time_from_last_click := to_float64_seconds(frame_time - button.last_down_time);
-            time_from_last_double_click := to_float64_seconds(frame_time - button.last_double_click_time);
-            distance_from_last_click := mouse.pointer - button.last_down_pos;
-            max_distance := max(abs(distance_from_last_click.x), abs(distance_from_last_click.y));
-            button.last_down_pos  = mouse.pointer;
-            button.last_down_time = frame_time;
-            button.just_double_clicked = time_from_last_click < DOUBLE_CLICK_SPEED && max_distance < DOUBLE_CLICK_TOLERANCE;
-            button.just_triple_clicked = time_from_last_double_click < DOUBLE_CLICK_SPEED && max_distance < DOUBLE_CLICK_TOLERANCE;
-            if button.just_triple_clicked then button.just_double_clicked = false;  // exclusive
-            if button.just_double_clicked {
-                button.last_double_click_time = frame_time;
-            }
-        } else {
-            button.just_double_clicked = false;
-            button.just_triple_clicked = false;
-        }
-
-        button.is_dragging = button.is_down && mouse.pointer != button.last_down_pos;
-    }
-
-    update_button(*mouse.left,   .MOUSE_BUTTON_LEFT);
-    update_button(*mouse.right,  .MOUSE_BUTTON_RIGHT);
-    update_button(*mouse.middle, .MOUSE_BUTTON_MIDDLE);
-    update_button(*mouse.x1,     .MOUSE_BUTTON_X1);
-    update_button(*mouse.x2,     .MOUSE_BUTTON_X2);
-}
-
 action_toggle_fullscreen :: () {
-    fullscreen = !fullscreen;
-    toggle_fullscreen(window, fullscreen, *fullscreen_state);  // platform-specific
+    is_fullscreen := (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if !SDL_SetWindowFullscreen(window, !is_fullscreen) {
+        log_error("SDL_SetWindowFullscreen: %", SDL_GetErrorString());
+    }
 }
 
 open_another_editor_instance :: () {
@@ -731,18 +684,14 @@ cmd_meta_pressed :: inline () -> bool {
 }
 
 shift_pressed :: inline () -> bool {
-    return key_state(.SHIFT) & .DOWN != 0;
-}
-
-only_shift_pressed :: inline (mods: Mods) -> bool {
-    return mods.packed == MODS_SHIFT;
+    return (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
 }
 
 ctrl_or_cmd_pressed :: inline () -> bool {
-    #if OS != .MACOS {
-        return key_state(.CTRL) & .DOWN != 0;
+    #if OS == .MACOS {
+        return (SDL_GetModState() & SDL_KMOD_GUI) != 0;
     } else {
-        return key_state(.CMD) & .DOWN != 0;
+        return (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
     }
 }
 
@@ -780,16 +729,14 @@ themes_dir:   string;
 
 focus_executable_args: [] string;
 
-window: Window_Type;
+window: *SDL_Window;
+gl_context: SDL_GLContext;
+wake_event_type: u32;
+
 window_generic_title: string = ---;
 window_width  := 0;
 window_height := 0;
-window_x  := -1;
-window_y  := -1;
 dpi_scale := 1.0;
-
-fullscreen: bool;
-fullscreen_state: Saved_Window_Info;
 
 redraw_requested := true;  // set to true to render the first frame
 should_quit      := false;
@@ -844,16 +791,6 @@ Mouse_Button_State :: struct {
 }
 
 WHEEL_SENSITIVITY :: 1.0;
-
-
-
-// This will be set to `true` in `refresh_config()` to signal that the
-// next window resize event should be handled even if the window doesn't actually
-// change size. This is needed when changing DPI/scaling options which require
-// a full repaint.
-dont_ignore_next_window_resize := false;
-
-Mods :: Input.Event.Modifier_Flags;
 
 workspace_members: [..] Workspace_Member;
 unique_project_dirs: [..] string;
@@ -1053,7 +990,8 @@ BASE_REGEX_FLAGS : re.ParseFlags : (.LikePerl | .NeverCapture) & ~.OneLine;
 
 File_Async :: #import "File_Async";
 
-Simp  :: #import "Simp";
+Simp  :: #import "Simp"(use_sdl = true);
+#import "SDL3";
 Input :: #import "Input";
 
 MAX_BUFFER_SIZE_FOR_HIGHLIGHTS :: 5 * 1024 * 1024;
@@ -1089,13 +1027,4 @@ DOUBLE_CLICK_TOLERANCE :: 2;    // how many pixels between the click locations a
 #scope_file
 
 allow_window_event_redraw := false;
-
-MODS_NONE           :: #run Mods.{}.packed;
-MODS_CTRL           :: #run Mods.{ ctrl_pressed  = true }.packed;
-MODS_ALT            :: #run Mods.{ alt_pressed   = true }.packed;
-MODS_SHIFT          :: #run Mods.{ shift_pressed = true }.packed;
-MODS_ALT_SHIFT      :: #run Mods.{ alt_pressed  = true, shift_pressed = true }.packed;
-MODS_CTRL_SHIFT     :: #run Mods.{ ctrl_pressed = true, shift_pressed = true }.packed;
-MODS_CTRL_ALT       :: #run Mods.{ ctrl_pressed = true, alt_pressed   = true }.packed;
-MODS_CTRL_ALT_SHIFT :: #run Mods.{ ctrl_pressed = true, alt_pressed   = true, shift_pressed = true }.packed;
 

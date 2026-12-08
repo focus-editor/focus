@@ -78,6 +78,13 @@ build :: () {
     w := compiler_create_workspace(options.output_executable_name);
     set_build_options(options, w);
     #if OS == .WINDOWS {
+        set_build_options_dc(.{append_linker_arguments = .[
+            "kernel32.lib", "user32.lib", "gdi32.lib", "winmm.lib",
+            "imm32.lib", "ole32.lib", "oleaut32.lib", "version.lib",
+            "uuid.lib", "advapi32.lib", "setupapi.lib", "shell32.lib",
+            "oldnames.lib",
+        ]}, w);
+
         // Disable runtime console
         if optimized {
             set_build_options_dc(.{append_linker_arguments=.["/SUBSYSTEM:windows", "/ENTRY:mainCRTStartup"]}, w);

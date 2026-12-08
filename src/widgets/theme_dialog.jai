@@ -1,4 +1,4 @@
-theme_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+theme_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
     return dialog_handle_event(*theme_dialog, event);
 }
 

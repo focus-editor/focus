@@ -331,8 +331,6 @@ replace_and_apply_config :: (new_config: Config, diff: Config_Diff) {
         commands_refresh_after_config_change();
     }
 
-    dont_ignore_next_window_resize = true;
-
     platform_apply_config();
 
     {
