@@ -423,7 +423,7 @@ build_threadproc :: (group: *Thread_Group, thread: *Thread, work: *void) -> Thre
     defer {
         // Writing to a global var here and below but it's OK because it won't be accessed until the thread is done
         last_command_result.finished = true;
-        platform_wake_up_main_thread();
+        wake_up_main_thread();
     }
 
     if command.build_command {
@@ -916,7 +916,7 @@ run_command_while_monitoring_output :: (args: .. string, working_directory := ""
             output_str := to_string(output_buffer.data, num_output_bytes);
             remove_crlf_in_place(*output_str);
             write_output_from_build_thread(*stdout, output_str);
-            platform_wake_up_main_thread();
+            wake_up_main_thread();
         }
 
         if !success {

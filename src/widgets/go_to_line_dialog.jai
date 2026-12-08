@@ -1,7 +1,8 @@
-go_to_line_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+go_to_line_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
+    if !event return false;
     using go_to_line_dialog;
 
-    if event.type == .KEYBOARD && event.key_pressed {
+    if event.type == .KEY_DOWN {
         action, mapping := map_event_to_action(event, Action_Search_Dialog);
         if action == {
             case .escape;                   #through;
@@ -20,11 +21,16 @@ go_to_line_dialog_handle_event :: (event: Input.Event) -> handled: bool {
         return handled;
 
     } else if event.type == .TEXT_INPUT {
-        char := event.utf32;
-        if #char "0" <= char && char <= #char "9" {
-            text_input_type_char(*input, char);
-            jump_to_line();
+        text := event.text.text;
+        typed_digit := false;
+        while text && text[0] != 0 {
+            char := SDL_StepUTF8(*text, null);
+            if #char "0" <= char && char <= #char "9" {
+                text_input_type_char(*input, char);
+                typed_digit = true;
+            }
         }
+        if typed_digit then jump_to_line();
         return true;
     }
     return false;
@@ -105,7 +111,7 @@ jump_to_line :: () {
     go_to_line(editor, buffer, line_num);
 }
 
-maybe_handle_text_input_event :: (using input: *Text_Input, event: Input.Event) -> handled: bool {
+maybe_handle_text_input_event :: (using input: *Text_Input, event: *SDL_Event) -> handled: bool {
     input_text := copy_temporary_string(to_string(text));
     handled := text_input_handle_event(input, event);
     if handled {

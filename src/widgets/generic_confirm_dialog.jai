@@ -1,7 +1,8 @@
-dialog_handle_event :: (dialog: *Generic_Confirm_Dialog, event: Input.Event) -> bool {
+dialog_handle_event :: (dialog: *Generic_Confirm_Dialog, event: *SDL_Event) -> bool {
+    if !event return false;
     assert(dialog.get_buttons != null, "Dialog struct is missing the get_buttons function");
 
-    if event.type == .KEYBOARD && event.key_pressed {
+    if event.type == .KEY_DOWN {
         action, mapping := map_event_to_action(event, Action_Common);
         if action == {
             case .focus_next_ui_element;      dialog_focus_next(dialog);      return true;
@@ -13,7 +14,7 @@ dialog_handle_event :: (dialog: *Generic_Confirm_Dialog, event: Input.Event) -> 
 
         for button : dialog.get_buttons() {
             for key_code : button.key_codes {
-                if event.key_code == key_code {
+                if event.key.key == key_code {
                     close_dialog(dialog, button.result);
                     return true;
                 }
@@ -89,7 +90,7 @@ Generic_Confirm_Dialog :: struct(Details: Type) {
 Generic_Confirm_Dialog_Button :: struct {
     label: string;
     result: Generic_Confirm_Dialog_Result;
-    key_codes: [] Input.Key_Code;
+    key_codes: [] SDL_Keycode;
     color: Color;
     text_color: Color;
 }

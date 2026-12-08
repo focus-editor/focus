@@ -1,4 +1,4 @@
-text_input_handle_event :: (using input: *Text_Input, event: Input.Event) -> handled: bool {
+text_input_handle_event :: (using input: *Text_Input, event: *SDL_Event) -> handled: bool {
     old_text := copy_temporary_string(to_string(text));
     if edits.count == 0 {
         // Always remember cursor before any edits
@@ -8,7 +8,7 @@ text_input_handle_event :: (using input: *Text_Input, event: Input.Event) -> han
 
     action := map_event_to_action(event, Action_Common);
 
-    extend_selection := event.shift_pressed;
+    extend_selection := (event_mods(event) & SDL_KMOD_SHIFT) != 0;
 
     if action == {
         case .copy;                                copy                                (input);
@@ -59,6 +59,13 @@ text_input_handle_event :: (using input: *Text_Input, event: Input.Event) -> han
     if old_text != to_string(text) then last_edit_time = cast(float) frame_time64;
 
     return true;
+}
+
+text_input_type_text :: (input: *Text_Input, text: *u8) {
+    remaining := text;
+    while remaining && remaining[0] != 0 {
+        text_input_type_char(input, SDL_StepUTF8(*remaining, null));
+    }
 }
 
 text_input_type_char :: (using input: *Text_Input, char: u32) {

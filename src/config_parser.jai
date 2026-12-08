@@ -929,19 +929,19 @@ parse_key_combo :: (using p: *Config_Parser, text: string) -> combo: Key_Combo, 
 
         valid := true;
         if to_lower_copy(modifier,, temp) == {
-            case "ctrl";    combo.mods.ctrl_pressed       = true;
-            case "shift";   combo.mods.shift_pressed      = true;
-            case "alt";     combo.mods.alt_pressed        = true;
-            case "opt";     combo.mods.alt_pressed        = true;
-            case "cmd";     combo.mods.cmd_meta_pressed   = true;
-            case "meta";    combo.mods.cmd_meta_pressed   = true;
-            case "super";   combo.mods.cmd_meta_pressed   = true;
-            case "{ctrl}";  combo.ignore.ctrl_pressed     = true;
-            case "{shift}"; combo.ignore.shift_pressed    = true;
-            case "{alt}";   combo.ignore.alt_pressed      = true;
-            case "{cmd}";   combo.ignore.cmd_meta_pressed = true;
-            case "{meta}";  combo.ignore.cmd_meta_pressed = true;
-            case "{super}"; combo.ignore.cmd_meta_pressed = true;
+            case "ctrl";    combo.mods   |= SDL_KMOD_CTRL;
+            case "shift";   combo.mods   |= SDL_KMOD_SHIFT;
+            case "alt";     combo.mods   |= SDL_KMOD_ALT;
+            case "opt";     combo.mods   |= SDL_KMOD_ALT;
+            case "cmd";     combo.mods   |= SDL_KMOD_GUI;
+            case "meta";    combo.mods   |= SDL_KMOD_GUI;
+            case "super";   combo.mods   |= SDL_KMOD_GUI;
+            case "{ctrl}";  combo.ignore |= SDL_KMOD_CTRL;
+            case "{shift}"; combo.ignore |= SDL_KMOD_SHIFT;
+            case "{alt}";   combo.ignore |= SDL_KMOD_ALT;
+            case "{cmd}";   combo.ignore |= SDL_KMOD_GUI;
+            case "{meta}";  combo.ignore |= SDL_KMOD_GUI;
+            case "{super}"; combo.ignore |= SDL_KMOD_GUI;
             case;
                 valid = false;
                 if !parse_for_highlighting return combo, false, tprint("Unknown modifier key '%'. Allowed modifiers: Ctrl, Shift, Alt, Meta, Super, Cmd.", modifier);
@@ -974,8 +974,8 @@ parse_key_combo :: (using p: *Config_Parser, text: string) -> combo: Key_Combo, 
             return combo, false, "Line contains invalid UTF-8";
         }
 
-        // Input key codes use uppercase ASCII letters
-        if #char "a" <= code && code <= #char "z" then code -= #char "a" - #char "A";
+        // SDL keycodes use lowecase ASCII letters
+        if #char "A" <= code && code <= #char "Z" then code += #char "a" - #char "A";
 
         if remaining {
             if !parse_for_highlighting return combo, false, tprint("Expected a single char key code or a valid key name, got: '%'.", key);
@@ -987,93 +987,93 @@ parse_key_combo :: (using p: *Config_Parser, text: string) -> combo: Key_Combo, 
     }
 
     // Pre-apply the ignore mask to match keymap lookup
-    combo.mods.packed |= combo.ignore.packed;
+    combo.mods |= combo.ignore;
 
     return combo, true, "";
 }
 
 Key_Name :: struct {
     name: string;
-    code: Input.Key_Code;
+    code: SDL_Keycode;
 }
 
-using Input.Key_Code;
+MOUSE_BINDING_BIT :: 0x8000_0000;
 
 KEY_NAMES :: Key_Name.[
-    .{"ArrowUp",        ARROW_UP},
-    .{"ArrowDown",      ARROW_DOWN},
-    .{"ArrowLeft",      ARROW_LEFT},
-    .{"ArrowRight",     ARROW_RIGHT},
+    .{"ArrowUp",        SDLK_UP},
+    .{"ArrowDown",      SDLK_DOWN},
+    .{"ArrowLeft",      SDLK_LEFT},
+    .{"ArrowRight",     SDLK_RIGHT},
 
-    .{"Escape",         ESCAPE},
-    .{"Delete",         DELETE},
-    .{"Insert",         INSERT},
-    .{"End",            END},
-    .{"Home",           HOME},
-    .{"Backspace",      BACKSPACE},
-    .{"PrintScreen",    PRINT_SCREEN},
-    .{"Pause",          PAUSE},
-    .{"PageUp",         PAGE_UP},
-    .{"PageDown",       PAGE_DOWN},
-    .{"ScrollLock",     SCROLL_LOCK},
-    .{"Enter",          ENTER},
-    .{"Return",         ENTER},
-    .{"Tab",            TAB},
-    .{"Shift",          SHIFT},
-    .{"Alt",            ALT},
-    .{"Control",        CTRL},
-    .{"Space",          #char " "},
-    .{"Plus",           #char "+"},
-    .{"Minus",          #char "-"},
-    .{"Hash",           #char "#"},
+    .{"Escape",         SDLK_ESCAPE},
+    .{"Delete",         SDLK_DELETE},
+    .{"Insert",         SDLK_INSERT},
+    .{"End",            SDLK_END},
+    .{"Home",           SDLK_HOME},
+    .{"Backspace",      SDLK_BACKSPACE},
+    .{"PrintScreen",    SDLK_PRINTSCREEN},
+    .{"Pause",          SDLK_PAUSE},
+    .{"PageUp",         SDLK_PAGEUP},
+    .{"PageDown",       SDLK_PAGEDOWN},
+    .{"ScrollLock",     SDLK_SCROLLLOCK},
+    .{"Enter",          SDLK_RETURN},
+    .{"Return",         SDLK_RETURN},
+    .{"Tab",            SDLK_TAB},
+    .{"Shift",          SDLK_LSHIFT},
+    .{"Alt",            SDLK_LALT},
+    .{"Control",        SDLK_LCTRL},
+    .{"Space",          SDLK_SPACE},
+    .{"Plus",           SDLK_PLUS},
+    .{"Minus",          SDLK_MINUS},
+    .{"Hash",           SDLK_HASH},
 
-    .{"F1",             F1},
-    .{"F2",             F2},
-    .{"F3",             F3},
-    .{"F4",             F4},
-    .{"F5",             F5},
-    .{"F6",             F6},
-    .{"F7",             F7},
-    .{"F8",             F8},
-    .{"F9",             F9},
-    .{"F10",            F10},
-    .{"F11",            F11},
-    .{"F12",            F12},
-    .{"F13",            F13},
-    .{"F14",            F14},
-    .{"F15",            F15},
-    .{"F16",            F16},
-    .{"F17",            F17},
-    .{"F18",            F18},
-    .{"F19",            F19},
-    .{"F20",            F20},
-    .{"F21",            F21},
-    .{"F22",            F22},
-    .{"F23",            F23},
-    .{"F24",            F24},
+    .{"F1",             SDLK_F1},
+    .{"F2",             SDLK_F2},
+    .{"F3",             SDLK_F3},
+    .{"F4",             SDLK_F4},
+    .{"F5",             SDLK_F5},
+    .{"F6",             SDLK_F6},
+    .{"F7",             SDLK_F7},
+    .{"F8",             SDLK_F8},
+    .{"F9",             SDLK_F9},
+    .{"F10",            SDLK_F10},
+    .{"F11",            SDLK_F11},
+    .{"F12",            SDLK_F12},
+    .{"F13",            SDLK_F13},
+    .{"F14",            SDLK_F14},
+    .{"F15",            SDLK_F15},
+    .{"F16",            SDLK_F16},
+    .{"F17",            SDLK_F17},
+    .{"F18",            SDLK_F18},
+    .{"F19",            SDLK_F19},
+    .{"F20",            SDLK_F20},
+    .{"F21",            SDLK_F21},
+    .{"F22",            SDLK_F22},
+    .{"F23",            SDLK_F23},
+    .{"F24",            SDLK_F24},
 
-    .{"Numpad0",        NUMPAD_0},
-    .{"Numpad1",        NUMPAD_1},
-    .{"Numpad2",        NUMPAD_2},
-    .{"Numpad3",        NUMPAD_3},
-    .{"Numpad4",        NUMPAD_4},
-    .{"Numpad5",        NUMPAD_5},
-    .{"Numpad6",        NUMPAD_6},
-    .{"Numpad7",        NUMPAD_7},
-    .{"Numpad8",        NUMPAD_8},
-    .{"Numpad9",        NUMPAD_9},
-    .{"NumpadMultiply", NUMPAD_MULTIPLY},
-    .{"NumpadDivide",   NUMPAD_DIVIDE},
-    .{"NumpadAdd",      NUMPAD_ADD},
-    .{"NumpadSubtract", NUMPAD_SUBTRACT},
-    .{"NumpadDecimal",  NUMPAD_DECIMAL},
-    .{"NumpadEnter",    NUMPAD_ENTER},
+    .{"Numpad0",        SDLK_KP_0},
+    .{"Numpad1",        SDLK_KP_1},
+    .{"Numpad2",        SDLK_KP_2},
+    .{"Numpad3",        SDLK_KP_3},
+    .{"Numpad4",        SDLK_KP_4},
+    .{"Numpad5",        SDLK_KP_5},
+    .{"Numpad6",        SDLK_KP_6},
+    .{"Numpad7",        SDLK_KP_7},
+    .{"Numpad8",        SDLK_KP_8},
+    .{"Numpad9",        SDLK_KP_9},
+    .{"NumpadMultiply", SDLK_KP_MULTIPLY},
+    .{"NumpadDivide",   SDLK_KP_DIVIDE},
+    .{"NumpadAdd",      SDLK_KP_PLUS},
+    .{"NumpadSubtract", SDLK_KP_MINUS},
+    .{"NumpadDecimal",  SDLK_KP_PERIOD},
+    .{"NumpadEnter",    SDLK_KP_ENTER},
 
-    .{"MouseLeft",      MOUSE_BUTTON_LEFT},
-    .{"MouseRight",     MOUSE_BUTTON_RIGHT},
-    .{"MouseMiddle",    MOUSE_BUTTON_MIDDLE},
-    .{"MouseX1",        MOUSE_BUTTON_X1},
-    .{"MouseX2",        MOUSE_BUTTON_X2},
+    .{"MouseLeft",      MOUSE_BINDING_BIT | SDL_BUTTON_LEFT},
+    .{"MouseRight",     MOUSE_BINDING_BIT | SDL_BUTTON_RIGHT},
+    .{"MouseMiddle",    MOUSE_BINDING_BIT | SDL_BUTTON_MIDDLE},
+    .{"MouseX1",        MOUSE_BINDING_BIT | SDL_BUTTON_X1},
+    .{"MouseX2",        MOUSE_BINDING_BIT | SDL_BUTTON_X2},
 
     // Mouse wheel bindings are not supported because handled events would need to block scrolling
 ];

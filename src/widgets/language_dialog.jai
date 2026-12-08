@@ -1,4 +1,4 @@
-language_dialog_handle_event :: (event: Input.Event) -> handled: bool {
+language_dialog_handle_event :: (event: *SDL_Event) -> handled: bool {
     return dialog_handle_event(*language_dialog, event);
 }
 

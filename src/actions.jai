@@ -267,7 +267,9 @@ ACTIONS_SEARCH_DIALOG :: #run arrays_concat(ACTIONS_COMMON, string.[
 
 // This function just remembers that a hold action is now active, so that we can deactivate it on key release.
 // The action itself is done elsewhere.
-activate_hold_action :: (action: $Action_Type, event: Input.Event) {
+activate_hold_action :: (action: $Action_Type, event: *SDL_Event) {
+    if !event return;
+
     _, matched_mapping := map_event_to_action(event, Action_Type);  // we map it here again to avoid passing it in through multiple functions
 
     hold_action := Hold_Action.{ action_type = Action_Type, matched_mapping = matched_mapping };
@@ -287,7 +289,7 @@ is_hold_action :: inline (action: Action_Editors) -> bool {
 // This function just remembers that a linger action is now active, so that we can deactivate it on modifier key release.
 activate_lingering_action :: (lingering_action: Lingering_Action) {
     for active_lingering_actions {
-        if it.action == lingering_action.action && it.modifier_keys.packed == lingering_action.modifier_keys.packed remove it;  // clear all existing similar actions
+        if it.action == lingering_action.action && it.modifier_keys == lingering_action.modifier_keys remove it;  // clear all existing similar actions
     }
 
     array_add(*active_lingering_actions, lingering_action);
@@ -336,7 +338,7 @@ Hold_Action :: struct {
 // Note that when Tab is released it doesn't deactivate the action, unlike the hold actions
 Lingering_Action :: struct {
     action: Action_Type;
-    modifier_keys: Mods;
+    modifier_keys: SDL_Keymod;
 
     // Extra action data
     union {

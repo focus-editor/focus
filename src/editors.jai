@@ -1,44 +1,44 @@
 #add_context current_editor_id: Editor_Id = -1;  // used in edit notifications
 #add_context current_buffer_id: Buffer_Id = -1;  // used in edit notifications when there's no editor set
 
-editors_handle_event :: (event: Input.Event) -> handled: bool {
-    mods := event.modifier_flags;
+editors_handle_event :: (event: *SDL_Event) -> handled: bool {
+    if event.type == .KEY_DOWN {
+        action := map_event_to_action(event, Action_Editors);
+        if active_hold_actions && !is_hold_action(action) return true;
 
-    if event.type == {
-        case .KEYBOARD;
-            if event.key_pressed {
-                action, mapping := map_event_to_action(event, Action_Editors);
-                if active_hold_actions && !is_hold_action(action) return true;  // don't execute any non-hold actions while hold actions are active
+        editor, buffer := get_active_editor_and_buffer();
+        return active_editor_handle_event(editor, buffer, event, action);
+    }
 
-                editor, buffer := get_active_editor_and_buffer();
-                return active_editor_handle_event(editor, buffer, event, action);
-
-            } else {
-                hold_actions_to_be_stopped := map_key_release_to_hold_actions(event, Action_Editors);
-                for hold_actions_to_be_stopped {
-                    if it == {
-                        case .scroll_viewport_up;           #through;
-                        case .scroll_viewport_up_fast;      if editor_smooth_scroll.direction == .up then editor_smooth_scroll.direction = .none;
-
-                        case .scroll_viewport_down;         #through;
-                        case .scroll_viewport_down_fast;    if editor_smooth_scroll.direction == .down then editor_smooth_scroll.direction = .none;
-
-                        case .scroll_viewport_left;         if editor_smooth_scroll.direction == .left then editor_smooth_scroll.direction = .none;
-                        case .scroll_viewport_right;        if editor_smooth_scroll.direction == .right then editor_smooth_scroll.direction = .none;
-                    }
-                }
-                return hold_actions_to_be_stopped.count > 0;
-            }
-
-        case .TEXT_INPUT;
-            if context.config.settings.hide_mouse_when_typing platform_show_cursor(false);
-            if !key_sequence_input_in_progress() {
-                active_editor_type_char(event.utf32);
-                return true;
-            }
+    if event.type == .TEXT_INPUT {
+        text := event.text.text;
+        while text && text[0] != 0 {
+            active_editor_type_char(SDL_StepUTF8(*text, null));
+        }
+        return true;
     }
 
     return false;
+}
+
+editors_release_hold_actions :: (event: *SDL_Event) {
+    for map_key_release_to_hold_actions(event, Action_Editors) {
+        if it == {
+            case .scroll_viewport_up; #through;
+            case .scroll_viewport_up_fast;
+                if editor_smooth_scroll.direction == .up then editor_smooth_scroll.direction = .none;
+
+            case .scroll_viewport_down; #through;
+            case .scroll_viewport_down_fast;
+                if editor_smooth_scroll.direction == .down then editor_smooth_scroll.direction = .none;
+
+            case .scroll_viewport_left;
+                if editor_smooth_scroll.direction == .left then editor_smooth_scroll.direction = .none;
+
+            case .scroll_viewport_right;
+                if editor_smooth_scroll.direction == .right then editor_smooth_scroll.direction = .none;
+        }
+    }
 }
 
 activate_editors :: () {
@@ -56,13 +56,13 @@ editors_handle_file_drop :: (files: [] string) {
     }
 }
 
-active_editor_handle_event :: (editor: *Editor, buffer: *Buffer, event: Input.Event, action: Action_Editors) -> handled: bool {
+active_editor_handle_event :: (editor: *Editor, buffer: *Buffer, event: *SDL_Event, action: Action_Editors) -> handled: bool {
     // Handle actions which work without an active editor first
     handled := true;
     if action == {
         case .close_all_editors;                action_close_all_editors();
         case .close_other_editors_in_pane;      action_close_other_editors_in_pane();
-        case .close_editor;                     action_close_editor(*event);
+        case .close_editor;                     action_close_editor(event);
 
         case .close_pane;                       action_close_pane(.in_place);
         case .close_left_pane;                  action_close_pane(.left);
@@ -86,8 +86,9 @@ active_editor_handle_event :: (editor: *Editor, buffer: *Buffer, event: Input.Ev
     context.current_editor_id = get_active_editor_id();
     defer context.current_editor_id = -1;
 
-    shift_pressed := event.modifier_flags.shift_pressed;
-    ctrl_pressed  := event.modifier_flags.ctrl_pressed;
+    mods := event_mods(event);
+    shift_pressed := (mods & SDL_KMOD_SHIFT) != 0;
+    ctrl_pressed  := (mods & SDL_KMOD_CTRL)  != 0;
 
     if editor.search_bar.active {
         using editor.search_bar;
@@ -467,9 +468,9 @@ active_editor_type_char :: (char: u32) {
     if !is_empty(editor.search_bar.results) then search_and_update_results(editor, buffer, jump = false);
 }
 
-maybe_deactivate_lingering_actions :: (held_modifiers: Mods) {
+maybe_deactivate_lingering_actions :: (held_modifiers: SDL_Keymod) {
     for active_lingering_actions {
-        if (it.modifier_keys.packed & held_modifiers.packed) == 0 {
+        if (it.modifier_keys & held_modifiers) == 0 {
             deactivate_lingering_action(it);
             remove it;
         }
@@ -1168,7 +1169,7 @@ all_cursors_can_auto_delete_closing_bracket :: (using editor: Editor, buffer: Bu
     return true;
 }
 
-action_close_editor :: (event: *Input.Event) {
+action_close_editor :: (event: *SDL_Event) {
     if build_panel_is_active() { hide_build_panel(); return; }
 
     editor, buffer := get_active_editor_and_buffer();
@@ -1178,7 +1179,7 @@ action_close_editor :: (event: *Input.Event) {
         return;
     }
 
-    if event then activate_show_pane_editors_action(event.modifier_flags, editors.active_pane);
+    if event then activate_show_pane_editors_action(event_mods(event), editors.active_pane);
 
     defer_action_close_editor(get_active_editor_id());
 }
@@ -2046,7 +2047,7 @@ assert_leaf_pane :: (pane: *Editor_Pane, msg := "Expected a leaf pane but got so
     assert(pane.right == null, msg);
 }
 
-action_go_to_next_buffer :: (event: *Input.Event) {
+action_go_to_next_buffer :: (event: *SDL_Event) {
     if active_global_widget != .editors return;
     if !editors.active_pane return;
     assert_leaf_pane(editors.active_pane);
@@ -2057,10 +2058,10 @@ action_go_to_next_buffer :: (event: *Input.Event) {
 
     make_editor_active(editor_ids[editor_index]);
 
-    if event then activate_show_pane_editors_action(event.modifier_flags, editors.active_pane);
+    if event then activate_show_pane_editors_action(event_mods(event), editors.active_pane);
 }
 
-action_go_to_previous_buffer :: (event: *Input.Event) {
+action_go_to_previous_buffer :: (event: *SDL_Event) {
     if active_global_widget != .editors return;
     if !editors.active_pane return;
     assert_leaf_pane(editors.active_pane);
@@ -2072,7 +2073,7 @@ action_go_to_previous_buffer :: (event: *Input.Event) {
 
     make_editor_active(editor_ids[editor_index]);
 
-    if event then activate_show_pane_editors_action(event.modifier_flags, editors.active_pane);
+    if event then activate_show_pane_editors_action(event_mods(event), editors.active_pane);
 }
 
 action_cursor_go_back :: () {
@@ -2087,7 +2088,7 @@ action_cursor_go_forward :: () {
 
 #scope_file
 
-activate_show_pane_editors_action :: (modifier_keys: Mods, pane: *Editor_Pane) {
+activate_show_pane_editors_action :: (modifier_keys: SDL_Keymod, pane: *Editor_Pane) {
     action := Lingering_Action.{
         action = .show_pane_editors,
         modifier_keys = modifier_keys,
@@ -2317,13 +2318,11 @@ cursors_start_blinking :: inline () {
     if context.config.settings.cursor_blink_time_in_seconds <= 0 return;
 
     cursor_blink_start = frame_time;
-    platform_set_cursor_timer(window);
     cursors_blinking = true;
 }
 
 cursors_stop_blinking :: inline () {
     cursors_blinking = false;
-    platform_kill_cursor_timer(window);
 }
 
 should_draw_cursors :: inline () -> bool {
@@ -2456,7 +2455,8 @@ update_window_title :: (buffer_id: Buffer_Id = -1) {
             if buffer_name then title = tprint("% • %", buffer_name, title);
         }
     }
-    platform_set_window_title(title);
+
+    SDL_SetWindowTitle(window, temp_c_string(title));
 }
 
 line_wrap_is_active :: inline (editor: Editor) -> bool {
@@ -3010,7 +3010,7 @@ restore_saved_splitter_positions :: () {
     _restore_pos(editors.root);
 }
 
-action_scroll_viewport :: (action: Action_Editors, event: Input.Event, editor: Editor, direction: Smooth_Scroll_Direction, fast := false) {
+action_scroll_viewport :: (action: Action_Editors, event: *SDL_Event, editor: Editor, direction: Smooth_Scroll_Direction, fast := false) {
     // Only set this if there's a new set of inputs. Since keystrokes will repeat if held down for long,
     // the start_*/started_at values would be reset constantly in the middle of scrolling, causing stutter.
     if direction != editor_smooth_scroll.direction || fast != editor_smooth_scroll.fast {
@@ -5079,12 +5079,13 @@ recently_closed_editors: [..] Editor_Id;
 global_config_buffer_id: Buffer_Id = -1;
 global_troubleshooting_buffer_id: Buffer_Id = -1;
 
+cursors_blinking := false;
+
 #scope_file
 
 editor_line_height: float;
 
 cursor_blink_start: Apollo_Time;
-cursors_blinking := false;
 
 CURSOR_BLINK_SPEED_MS   :: 500;
 

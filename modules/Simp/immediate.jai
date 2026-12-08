@@ -83,6 +83,7 @@ immediate_flush :: () {
     count  := state.num_vertices;
     state.num_vertices = 0;
 
+    DumpGLErrors("before immediate binds");
     glBindVertexArray(opengl_is_stupid_vao);
     glBindBuffer(GL_ARRAY_BUFFER, immediate_vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
