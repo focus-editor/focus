@@ -98,6 +98,7 @@ do_teardown :: () {
     deinit_file_watcher();
 
     SDL_StopTextInput(window);
+    deinit_pointers();
     SDL_GL_DestroyContext(gl_context);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -152,6 +153,7 @@ run_main_loop :: () {
 
                 case .WINDOW_FOCUS_LOST;
                     if event.window.windowID != window_id continue;
+                    if !SDL_CursorVisible() then SDL_ShowCursor();
                     reset_mouse_state();
                     array_reset_keeping_memory(*active_hold_actions);
                     editor_smooth_scroll.direction = .none;
@@ -213,6 +215,13 @@ run_main_loop :: () {
                 case .MOUSE_WHEEL;
                     if event.wheel.windowID != window_id continue;
                     handle_mouse_wheel(event.wheel, *mouse.wheel_pixels);
+
+                case .MOUSE_MOTION;
+                    if event.motion.windowID == window_id && !SDL_CursorVisible() then SDL_ShowCursor();
+
+                case .WINDOW_MOUSE_LEAVE;
+                    if event.window.windowID == window_id && !SDL_CursorVisible() then SDL_ShowCursor();
+
             }
         }
 
@@ -247,6 +256,9 @@ run_main_loop :: () {
         update_mouse_pointer();
 
         draw_frame();
+
+        pointer_end_frame();
+
         just_dropped_files = .[];
 
         maybe_save_cursor_history();
@@ -901,7 +913,7 @@ Mouse_Button_State :: struct {
     last_down_pos: Vector2;
 }
 
-WHEEL_SCROLL_LINES :: 3;
+WHEEL_SCROLL_LINES :: 6;
 
 workspace_members: [..] Workspace_Member;
 unique_project_dirs: [..] string;
