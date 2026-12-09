@@ -997,8 +997,6 @@ Key_Name :: struct {
     code: SDL_Keycode;
 }
 
-MOUSE_BINDING_BIT :: 0x8000_0000;
-
 KEY_NAMES :: Key_Name.[
     .{"ArrowUp",        SDLK_UP},
     .{"ArrowDown",      SDLK_DOWN},

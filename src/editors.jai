@@ -2,7 +2,7 @@
 #add_context current_buffer_id: Buffer_Id = -1;  // used in edit notifications when there's no editor set
 
 editors_handle_event :: (event: *SDL_Event) -> handled: bool {
-    if event.type == .KEY_DOWN {
+    if is_key_or_button_press(event) {
         action := map_event_to_action(event, Action_Editors);
         if active_hold_actions && !is_hold_action(action) return true;
 
@@ -22,7 +22,7 @@ editors_handle_event :: (event: *SDL_Event) -> handled: bool {
 }
 
 editors_release_hold_actions :: (event: *SDL_Event) {
-    for map_key_release_to_hold_actions(event, Action_Editors) {
+    for map_release_to_hold_actions(event, Action_Editors) {
         if it == {
             case .scroll_viewport_up; #through;
             case .scroll_viewport_up_fast;

@@ -133,7 +133,7 @@ pointer_end_frame :: () {
     // The reason is, if we did set the cursor, we don't want Windows to set it back, which it seems
     // to do, every frame. But if we didn't want to set the cursor, we do want to pay attention
     // to Windows cursor changes, for example, as the user mouses over the window's resize frame.
-    Input.set_custom_cursor_handling(pointer_image_was_set_this_frame);
+    // Input.set_custom_cursor_handling(pointer_image_was_set_this_frame);
     pointer_image_was_set_this_frame = false;
 }
 

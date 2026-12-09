@@ -1,10 +1,11 @@
 INVALID_KEYMAP_ACTION :: 0xFFFF;
+MOUSE_BINDING_BIT :: 0x8000_0000;
 
 map_event_to_action :: (event: *SDL_Event, $Action: Type) -> Action, Key_Mapping {
     invalid_action := cast(Action) INVALID_KEYMAP_ACTION;
-    if !event || event.type != .KEY_DOWN return invalid_action, .{};
+    if !is_key_or_button_press(event) return invalid_action, .{};
 
-    key  := binding_key(event.key.key);
+    key  := event_binding_key(event);
     mods := event_mods(event);
 
     using key_sequence_input;
@@ -39,10 +40,10 @@ map_event_to_action :: (event: *SDL_Event, $Action: Type) -> Action, Key_Mapping
     return invalid_action, .{};
 }
 
-map_key_release_to_hold_actions :: (event: *SDL_Event, $Action: Type) -> [] Action /* temporary storage */ {
-    if !event || event.type != .KEY_UP return .[];
+map_release_to_hold_actions :: (event: *SDL_Event, $Action: Type) -> [] Action /* temporary storage */ {
+    if !event || (event.type != .KEY_UP && event.type != .MOUSE_BUTTON_UP) return .[];
 
-    key  := binding_key(event.key.key);
+    key  := event_binding_key(event);
     mods := event_mods(event);
 
     actions: [..] Action;
@@ -135,7 +136,7 @@ key_sequence_input_process_event :: (event: *SDL_Event, handled: bool) -> handle
     using key_sequence_input;
 
     // Modifier keys pressed by themselves should't reset key sequence
-    key_combo_event := event.type == .KEY_DOWN && !(SDLK_LCTRL <= event.key.key && event.key.key <= SDLK_RGUI);
+    key_combo_event := event.type == .MOUSE_BUTTON_DOWN || (event.type == .KEY_DOWN && !(SDLK_LCTRL <= event.key.key && event.key.key <= SDLK_RGUI));
 
     if handled || (key_combo_event && !new_multipart_matches) || active_widget != active_global_widget {
         reset_key_sequence_input();
@@ -162,7 +163,9 @@ key_sequence_input_in_progress :: inline () -> bool {
 }
 
 event_mods :: (event: *SDL_Event) -> SDL_Keymod {
-    if !event || (event.type != .KEY_DOWN && event.type != .KEY_UP) return 0;
+    if !event return 0;
+    if event.type == .MOUSE_BUTTON_DOWN || event.type == .MOUSE_BUTTON_UP return mouse.mods;
+    if event.type != .KEY_DOWN && event.type != .KEY_UP return 0;
 
     raw := event.key.mod;
     mods: SDL_Keymod;
@@ -171,6 +174,18 @@ event_mods :: (event: *SDL_Event) -> SDL_Keymod {
     if raw & SDL_KMOD_ALT   then mods |= SDL_KMOD_ALT;
     if raw & SDL_KMOD_GUI   then mods |= SDL_KMOD_GUI;
     return mods;
+}
+
+is_key_or_button_press :: inline (event: *SDL_Event) -> bool {
+    return event && (event.type == .KEY_DOWN || event.type == .MOUSE_BUTTON_DOWN);
+}
+
+event_binding_key :: inline (event: *SDL_Event) -> SDL_Keycode {
+    if event.type == .MOUSE_BUTTON_DOWN || event.type == .MOUSE_BUTTON_UP {
+        return MOUSE_BINDING_BIT | cast(SDL_Keycode) event.button.button;
+    } else {
+        return binding_key(event.key.key);
+    }
 }
 
 binding_key :: (key: SDL_Keycode) -> SDL_Keycode {

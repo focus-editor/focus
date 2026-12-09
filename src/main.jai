@@ -130,6 +130,8 @@ run_main_loop :: () {
         quit_requested      := false;
         window_size_changed := false;
 
+        begin_mouse_frame();
+
         event: SDL_Event;
         while true {
             allow_window_event_redraw = true;
@@ -150,6 +152,7 @@ run_main_loop :: () {
 
                 case .WINDOW_FOCUS_LOST;
                     if event.window.windowID != window_id continue;
+                    reset_mouse_state();
                     array_reset_keeping_memory(*active_hold_actions);
                     editor_smooth_scroll.direction = .none;
                     clear_all_lingering_actions();
@@ -160,12 +163,14 @@ run_main_loop :: () {
                 case .KEY_UP;
                     if event.key.windowID != window_id continue;
                     mods := event_mods(*event);
+                    mouse.mods = mods;
                     if binding_key(event.key.key) == SDLK_LSHIFT && (mods & SDL_KMOD_SHIFT) == 0 then shift_released = true;
                     editors_release_hold_actions(*event);
                     maybe_deactivate_lingering_actions(mods);
 
                 case .KEY_DOWN;
                     if event.key.windowID != window_id continue;
+                    mouse.mods = event_mods(*event);
 
                     // Handle double shift to search
                     if context.config.settings.double_shift_to_search_in_workspace &&
@@ -194,8 +199,26 @@ run_main_loop :: () {
                 case .TEXT_INPUT;
                     if event.text.windowID != window_id || key_sequence_input_in_progress() continue;
                     dispatch_input_event(*event);
+
+                case .MOUSE_BUTTON_DOWN;
+                    if event.button.windowID != window_id continue;
+                    if dispatch_input_event(*event) continue;
+                    update_mouse_button(event.button);
+
+                case .MOUSE_BUTTON_UP;
+                    if event.button.windowID != window_id continue;
+                    update_mouse_button(event.button);
+                    editors_release_hold_actions(*event);
+
+                case .MOUSE_WHEEL;
+                    if event.wheel.windowID != window_id continue;
+                    handle_mouse_wheel(event.wheel, *mouse.wheel_pixels);
             }
         }
+
+        mouse.scroll_x_delta = cast(s32) mouse.wheel_pixels.x;
+        mouse.scroll_y_delta = cast(s32) mouse.wheel_pixels.y;
+        mouse.smooth_scroll  = context.config.settings.smooth_scrolling;
 
         if window_size_changed {
             width, height := Simp.get_render_dimensions(window);
@@ -221,6 +244,8 @@ run_main_loop :: () {
         refresh_open_buffers();
         do_registry_cleanup();
 
+        update_mouse_pointer();
+
         draw_frame();
         just_dropped_files = .[];
 
@@ -239,7 +264,7 @@ run_main_loop :: () {
     }
 }
 
-dispatch_input_event :: (event: *SDL_Event) {
+dispatch_input_event :: (event: *SDL_Event) -> handled: bool {
     handled := false;
     lingering_action_activated_this_frame = false;
 
@@ -259,18 +284,20 @@ dispatch_input_event :: (event: *SDL_Event) {
         case .language_dialog;              handled = dialog_handle_event(*language_dialog, event);
     }
 
-    if !handled && event.type == .KEY_DOWN {
+    if !handled && is_key_or_button_press(event) {
         action := map_event_to_action(event, Action_Editors);
         handled = handle_common_editor_action(action, event = event);
     }
 
-    if !handled && event.type == .KEY_DOWN {
+    if !handled && is_key_or_button_press(event) {
         action := map_event_to_action(event, Action_Build);
         handled = maybe_execute_a_build_command(action);
     }
 
     handled = key_sequence_input_process_event(event, handled);
     if handled && !lingering_action_activated_this_frame then clear_all_lingering_actions();
+
+    return handled;
 }
 
 create_main_window :: () {
@@ -667,20 +694,104 @@ unimplemented :: (loc := #caller_location) {
     print("!!!! Unimplemented at %\n", loc);
 }
 
-key_state :: inline (key: Input.Key_Code) -> Input.Key_Current_State {
-    return Input.input_button_states[key];
+mouse_buttons :: inline () -> [5] *Mouse_Button_State {
+    return .[ *mouse.left, *mouse.middle, *mouse.right, *mouse.x1, *mouse.x2 ];
 }
 
-ctrl_pressed :: inline () -> bool {
-    return key_state(.CTRL) & .DOWN != 0;
+begin_mouse_frame :: () {
+    mouse.wheel_pixels = .{};
+    for button : mouse_buttons() {
+        button.just_pressed  = false;
+        button.just_released = false;
+        button.just_double_clicked = false;
+        button.just_triple_clicked = false;
+    }
 }
 
-alt_pressed :: inline () -> bool {
-    return key_state(.ALT) & .DOWN != 0;
+reset_mouse_state :: () {
+    for button : mouse_buttons() button.* = .{};
+    mouse.mods = 0;
+    mouse.wheel_y_mode = .none;
+    mouse.wheel_zoom_remainder = 0;
+    mouse.wheel_pixels = .{};
 }
 
-cmd_meta_pressed :: inline () -> bool {
-    return key_state(.CMD) & .DOWN != 0;
+update_mouse_button :: (event: SDL_MouseButtonEvent) {
+    buttons := mouse_buttons();
+    index := cast(int) event.button - 1;  // SDL button indices start at 1
+    if index < 0 || index >= buttons.count return;
+
+    button := buttons[index];
+    if event.down {
+        button.is_down = true;
+        button.just_pressed = true;
+        click := ifx event.clicks > 0 then (event.clicks - 1) % 3 + 1 else 1;
+        button.just_double_clicked = click == 2;
+        button.just_triple_clicked = click == 3;
+        button.last_down_pos = .{ event.x, event.y };
+    } else {
+        // A shortcut may have consumed the press
+        if button.is_down then button.just_released = true;
+        button.is_down = false;
+        button.is_dragging = false;
+    }
+}
+
+handle_mouse_wheel :: (wheel: SDL_MouseWheelEvent, pixels: *Vector2) {
+    if wheel.x == 0 && wheel.y == 0 return;
+
+    if mouse.wheel_y_mode == .none || frame_time64 - mouse.last_wheel_time64 > 0.25 {
+        zoom_mod := ifx OS == .MACOS then SDL_KMOD_GUI else SDL_KMOD_CTRL;
+        mouse.wheel_y_mode = ifx (mouse.mods & zoom_mod) != 0 then .zooming else .scrolling;
+        mouse.wheel_zoom_remainder = 0;
+    }
+
+    mouse.last_wheel_time64 = frame_time64;
+
+    if mouse.wheel_y_mode == .zooming {
+        y := ifx wheel.direction == .FLIPPED then -wheel.y else wheel.y;
+        mouse.wheel_zoom_remainder += y;
+        steps := cast(int) mouse.wheel_zoom_remainder;
+        if steps != 0 {
+            mouse.wheel_zoom_remainder -= cast(float) steps;
+            adjust_zoom(steps);
+        }
+        return;
+    }
+
+    distance := WHEEL_SCROLL_LINES * get_line_height();
+
+    pixels.x -= wheel.x * distance;
+    if mouse.mods & SDL_KMOD_SHIFT {
+        pixels.x += wheel.y * distance;
+    } else {
+        pixels.y += wheel.y * distance;
+    }
+}
+
+window_point_to_pixels :: (x: float, y: float) -> Vector2 {
+    w, h: s32;
+    if !SDL_GetWindowSize(window, *w, *h) || w <= 0 || h <= 0 return .{ -1, -1 };
+
+    scale_x := cast(float) window_width  / cast(float) w;
+    scale_y := cast(float) window_height / cast(float) h;
+
+    return .{ x * scale_x, cast(float) window_height - y * scale_y };
+}
+
+update_mouse_pointer :: () {
+    if SDL_GetMouseFocus() != window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MOUSE_CAPTURE) {
+        mouse.pointer = .{ -1, -1 };
+        return;
+    }
+
+    p: Vector2;
+    SDL_GetMouseState(*p.x, *p.y);
+    mouse.pointer = window_point_to_pixels(p.x, p.y);
+
+    for button : mouse_buttons() {
+        button.is_dragging = button.is_down && !button.just_pressed && p != button.last_down_pos;
+    }
 }
 
 shift_pressed :: inline () -> bool {
@@ -757,8 +868,6 @@ mouse: Mouse_State;
 
 Mouse_State :: struct {
     pointer: Vector2;
-    previous_position: Vector2;
-    moved_this_frame: bool;
     scroll_x_delta: s32; // These values are only set if the mousewheel is being used to scroll:
     scroll_y_delta: s32; // if it's being used for something else then these will be zero.
     smooth_scroll: bool;
@@ -769,11 +878,15 @@ Mouse_State :: struct {
     x1: Mouse_Button_State;
     x2: Mouse_Button_State;
 
+    mods: SDL_Keymod;
+
+    wheel_pixels: Vector2;
+    wheel_zoom_remainder: float;
     last_wheel_time64: float64;
     wheel_y_mode : enum {
         none;
         scrolling;
-        sizing_font;
+        zooming;
     }
 }
 
@@ -785,12 +898,10 @@ Mouse_Button_State :: struct {
     just_double_clicked: bool;
     just_triple_clicked: bool;
 
-    last_down_pos:  Vector2;
-    last_down_time: Apollo_Time;
-    last_double_click_time: Apollo_Time;
+    last_down_pos: Vector2;
 }
 
-WHEEL_SENSITIVITY :: 1.0;
+WHEEL_SCROLL_LINES :: 3;
 
 workspace_members: [..] Workspace_Member;
 unique_project_dirs: [..] string;
@@ -974,7 +1085,6 @@ using Basic :: #import "Basic"()(MEMORY_DEBUGGER = DEBUG);
 #import "Thread";
 #import "Text_File_Handler";
 #import "Unicode";
-#import "Window_Creation";
 #import "Hash_Table";
 
 re   :: #import "uniform";
@@ -992,7 +1102,6 @@ File_Async :: #import "File_Async";
 
 Simp  :: #import "Simp"(use_sdl = true);
 #import "SDL3";
-Input :: #import "Input";
 
 MAX_BUFFER_SIZE_FOR_HIGHLIGHTS :: 5 * 1024 * 1024;
 
@@ -1000,7 +1109,6 @@ MIN_WINDOW_WIDTH  :: 100;
 MIN_WINDOW_HEIGHT :: 100;
 
 DOUBLE_CLICK_SPEED     :: 0.3;  // how many seconds between clicks to consider it a double click
-DOUBLE_CLICK_TOLERANCE :: 2;    // how many pixels between the click locations are allowed
 
 #if OS == .LINUX {
     /*
