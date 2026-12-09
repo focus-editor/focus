@@ -117,7 +117,10 @@ run_main_loop :: () {
     shift_released := true;
 
     while true {
-        if !redraw_requested {
+        should_wait := !redraw_requested;
+        redraw_requested = false;  // window event watch could set it while we wait, so clear it here and not after waiting
+
+        if should_wait {
             timeout_ms := cast(s32) ifx cursors_blinking then 50 else 1000;
             allow_window_event_redraw = true;
             SDL_WaitEventTimeout(null, timeout_ms);
@@ -125,7 +128,6 @@ run_main_loop :: () {
         }
 
         update_frame_time();
-        redraw_requested = false;
 
         workspace_update();
         finder_update();
@@ -220,7 +222,7 @@ run_main_loop :: () {
 
                 case .MOUSE_WHEEL;
                     if event.wheel.windowID != window_id continue;
-                    handle_mouse_wheel(event.wheel, *mouse.wheel_pixels);
+                    handle_mouse_wheel(event.wheel);
 
                 case .MOUSE_MOTION;
                     if event.motion.windowID != window_id || SDL_CursorVisible() continue;
@@ -786,7 +788,7 @@ update_mouse_button :: (event: SDL_MouseButtonEvent) {
     }
 }
 
-handle_mouse_wheel :: (wheel: SDL_MouseWheelEvent, pixels: *Vector2) {
+handle_mouse_wheel :: (wheel: SDL_MouseWheelEvent) {
     if wheel.x == 0 && wheel.y == 0 return;
 
     if mouse.wheel_y_mode == .none || frame_time64 - mouse.last_wheel_time64 > 0.25 {
@@ -810,11 +812,11 @@ handle_mouse_wheel :: (wheel: SDL_MouseWheelEvent, pixels: *Vector2) {
 
     distance := WHEEL_SCROLL_LINES * get_line_height();
 
-    pixels.x -= wheel.x * distance;
+    mouse.wheel_pixels.x -= wheel.x * distance;
     if mouse.mods & SDL_KMOD_SHIFT {
-        pixels.x += wheel.y * distance;
+        mouse.wheel_pixels.x += wheel.y * distance;
     } else {
-        pixels.y += wheel.y * distance;
+        mouse.wheel_pixels.y += wheel.y * distance;
     }
 }
 

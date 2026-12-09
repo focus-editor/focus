@@ -343,9 +343,7 @@ replace_and_apply_config :: (new_config: Config, diff: Config_Diff) {
 
     array_reset_keeping_memory(*active_hold_actions);  // NOTE: this doesn't actually stop the actions, it's just here so that we don't
                                                        //       keep pointers to old keymaps when the config is reloaded
-    array_reset_keeping_memory(*key_sequence_input.potential_multipart_matches);
-    array_reset_keeping_memory(*key_sequence_input.new_multipart_matches);
-    key_sequence_input.active_sequence_length = 0;
+    reset_key_sequence_input();
 }
 
 Config_Diff :: struct {
