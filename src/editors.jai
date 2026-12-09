@@ -11,6 +11,8 @@ editors_handle_event :: (event: *SDL_Event) -> handled: bool {
     }
 
     if event.type == .TEXT_INPUT {
+        if context.config.settings.hide_mouse_when_typing && SDL_CursorVisible() then SDL_HideCursor();
+
         text := event.text.text;
         while text && text[0] != 0 {
             active_editor_type_char(SDL_StepUTF8(*text, null));
