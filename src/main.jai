@@ -110,6 +110,9 @@ do_teardown :: () {
 run_main_loop :: () {
     window_id := SDL_GetWindowID(window);
 
+    check_sdl(SDL_AddEventWatch(window_event_watch, *context), "SDL_AddEventWatch");
+    defer SDL_RemoveEventWatch(window_event_watch, *context);
+
     last_shift_press: u64;
     shift_released := true;
 
@@ -400,6 +403,21 @@ wake_up_main_thread :: () {
 
 check_sdl :: (ok: bool, operation: string) {
     if !ok then panic_messagebox("% failed: %", operation, SDL_GetErrorString());
+}
+
+window_event_watch :: (userdata: *void, event: *SDL_Event) -> bool #c_call {
+    if event.type != .WINDOW_EXPOSED || event.window.data1 != 1 return true;
+    if !SDL_IsMainThread() return true;
+    if !allow_window_event_redraw return true;
+    if SDL_GetWindowFromID(event.window.windowID) != window return true;
+    if SDL_GL_GetCurrentContext() != gl_context return true;
+
+    jai_context := cast(*#Context) userdata;
+    push_context jai_context.* {
+        redraw_window();
+    }
+
+    return true;
 }
 
 redraw_window :: () {
