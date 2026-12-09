@@ -98,11 +98,6 @@ draw_editor_pane :: (using pane: *Editor_Pane, rect: Rect, root_pane_id: Ui_Id, 
                 draw_rect_with_raw_color(rect, dim_color);
             }
         }
-        if just_dropped_files && is_hovering_over(pane_ui_id) {
-            for path : just_dropped_files  editors_open_file_in_pane(path, pane);
-            just_dropped_files = .[];
-            redraw_requested = true;
-        }
     } else {
         splitter_ui_id := get_ui_id_from_loc(parent_id = pane_ui_id);
         if draw_handles_input && ui.active == splitter_ui_id {

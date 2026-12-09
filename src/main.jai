@@ -97,6 +97,9 @@ do_teardown :: () {
     deinit_logger();  // closes log file handles
     deinit_file_watcher();
 
+    clear_pending_file_drop();
+    array_free(file_drop.pending_files);
+
     SDL_StopTextInput(window);
     deinit_pointers();
     SDL_GL_DestroyContext(gl_context);
@@ -217,11 +220,29 @@ run_main_loop :: () {
                     handle_mouse_wheel(event.wheel, *mouse.wheel_pixels);
 
                 case .MOUSE_MOTION;
-                    if event.motion.windowID == window_id && !SDL_CursorVisible() then SDL_ShowCursor();
+                    if event.motion.windowID != window_id || SDL_CursorVisible() continue;
+                    SDL_ShowCursor();
 
                 case .WINDOW_MOUSE_LEAVE;
-                    if event.window.windowID == window_id && !SDL_CursorVisible() then SDL_ShowCursor();
+                    if event.window.windowID != window_id || SDL_CursorVisible() continue;
+                    SDL_ShowCursor();
 
+                case .DROP_BEGIN;
+                    if event.drop.windowID != window_id continue;
+                    clear_pending_file_drop();
+
+                case .DROP_POSITION;
+                    if event.drop.windowID != window_id continue;
+                    file_drop.position = .{ event.drop.x, event.drop.y };
+                    file_drop.has_position = true;
+
+                case .DROP_FILE;
+                    if event.drop.windowID != window_id || !event.drop.data continue;
+                    array_add(*file_drop.pending_files, copy_string(to_string(event.drop.data)));
+
+                case .DROP_COMPLETE;
+                    if event.drop.windowID != window_id continue;
+                    finish_file_drop();
             }
         }
 
@@ -258,8 +279,6 @@ run_main_loop :: () {
         draw_frame();
 
         pointer_end_frame();
-
-        just_dropped_files = .[];
 
         maybe_save_cursor_history();
 
@@ -841,6 +860,36 @@ fill_in_missing_default_themes :: () {
     }
 }
 
+clear_pending_file_drop :: () {
+    for path : file_drop.pending_files  free(path);
+    array_reset_keeping_memory(*file_drop.pending_files);
+    file_drop.has_position = false;
+}
+
+finish_file_drop :: () {
+    defer clear_pending_file_drop();
+    if !file_drop.pending_files return;
+
+    pane: *Editor_Pane;
+    if file_drop.has_position && editors_get_layout() == .Multi {
+        p := window_point_to_pixels(file_drop.position.x, file_drop.position.y);
+        for gather_leaf_pane_rects() {
+            if point_within(p, it.rect) {
+                pane = it.pane;
+                break;
+            }
+        }
+    }
+
+    for path : file_drop.pending_files {
+        if pane {
+            editors_open_file_in_pane(path, pane);
+        } else {
+            editors_open_file(path);
+        }
+    }
+}
+
 calculate_hash: (bytes: [] u8) -> u64 = calculate_meow_hash;
 
 // Important directories
@@ -964,8 +1013,11 @@ BUILTIN_THEMES :: #run -> [] Builtin_Theme {
     return themes;
 }
 
-// A list of files drag-and-dropped into the editor (for the drawing code to use)
-just_dropped_files: [] string;
+file_drop: struct {
+    pending_files: [..] string;
+    position: Vector2;
+    has_position: bool;
+};
 
 #if CPU == .X64 {
     cpu_info: Cpu_X86;
