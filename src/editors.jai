@@ -48,16 +48,6 @@ activate_editors :: () {
     cursors_start_blinking();
 }
 
-editors_handle_file_drop :: (files: [] string) {
-    if editors_get_layout() == .Multi {
-        // Defer handling to the drawing code because we only know the layout then
-        just_dropped_files = files;
-    } else {
-        // Open everything in a single pane
-        for path : files  editors_open_file(path);
-    }
-}
-
 active_editor_handle_event :: (editor: *Editor, buffer: *Buffer, event: *SDL_Event, action: Action_Editors) -> handled: bool {
     // Handle actions which work without an active editor first
     handled := true;
