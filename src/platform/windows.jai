@@ -174,24 +174,12 @@ platform_set_border_color :: () {
     DwmSetWindowAttribute(hwnd, USE_IMMERSIVE_DARK_MODE, *darkmode, size_of(type_of(darkmode)));
 }
 
-platform_show_cursor :: (show: bool) {
-    if show {
-        if cursor_shown <= 0
-            cursor_shown = ShowCursor(1);
-    } else {
-        while cursor_shown >= 0 {
-            cursor_shown = ShowCursor(0);
-        }
-    }
-}
-
 platform_get_troubleshooting_info :: () -> string {
     return "<not implemented>";
 }
 
 #scope_file
 
-cursor_shown : s32 = 1;
 fonts_dir: string;
 
 get_window_hwnd :: () -> HWND {

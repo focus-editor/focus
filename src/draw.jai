@@ -3,13 +3,12 @@ draw_frame :: (handle_input := true) {
     defer draw_handles_input = true;
 
     if SDL_GetWindowFlags(window) & .MINIMIZED return;
-    if window_width < MIN_WINDOW_WIDTH || window_height < MIN_WINDOW_HEIGHT return;
+    if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT return;
 
     {
         c := map_color_to_vec4(Color.BACKGROUND_1);
         Simp.clear_render_target(c.x, c.y, c.z, c.w);
     }
-    if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT return;
 
     maybe_set_hot_or_active(.none, screen, .NORMAL);
 
