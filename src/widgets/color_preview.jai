@@ -90,7 +90,6 @@ color_preview_invalidate_theme :: (path: string) {
 }
 
 color_preview_begin_draw :: (editor_id: Editor_Id) {
-    Simp.immediate_flush();
     previous_color_map = COLOR_MAP;
 
     color_preview_warning = "";  // reset warning
@@ -156,7 +155,6 @@ color_preview_begin_draw :: (editor_id: Editor_Id) {
 }
 
 color_preview_end_draw :: () {
-    Simp.immediate_flush();
     COLOR_MAP = previous_color_map;
 }
 

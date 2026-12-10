@@ -67,11 +67,8 @@ do_initial_setup :: () {
     init_workspace();
     init_build_system();
 
-    Simp.set_color_map(COLOR_MAP);
-
-    window_width, window_height = Simp.get_render_dimensions(window);
+    window_width, window_height = get_window_pixel_size();
     screen = make_rect(0, 0, window_width, window_height);
-    Simp.set_render_target(window);
 
     // Init logger after we know the session dir and the config
     init_logger();
@@ -88,8 +85,8 @@ do_initial_setup :: () {
     dpi_scale = get_window_display_scale();
     refresh_fonts();
 
-    check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
     if context.config.settings.maximize_on_start then SDL_MaximizeWindow(window);
+    check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
     check_sdl(SDL_StartTextInput(window), "SDL_StartTextInput");
 }
 
@@ -102,7 +99,7 @@ do_teardown :: () {
 
     SDL_StopTextInput(window);
     deinit_pointers();
-    SDL_GL_DestroyContext(gl_context);
+    deinit_renderer(window);
     SDL_DestroyWindow(window);
     SDL_Quit();
 }
@@ -344,11 +341,6 @@ create_main_window :: () {
     wake_event_type = SDL_RegisterEvents(1);
     check_sdl(wake_event_type != 0, "SDL_RegisterEvents");
 
-    check_sdl(SDL_GL_SetAttribute(.CONTEXT_MAJOR_VERSION, 3), "Set GL major version");
-    check_sdl(SDL_GL_SetAttribute(.CONTEXT_MINOR_VERSION, 3), "Set GL minor version");
-    check_sdl(SDL_GL_SetAttribute(.CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE), "Set GL core profile");
-    check_sdl(SDL_GL_SetAttribute(.DOUBLEBUFFER, 1), "Enable GL double buffering");
-
     settings := context.config.settings;
     bounds := get_startup_display_bounds(settings.open_on_the_biggest_monitor);
 
@@ -357,12 +349,11 @@ create_main_window :: () {
     x: s32 = ifx settings.window_x != -1000 then cast(s32) settings.window_x else bounds.x + (bounds.w - w) / 2;
     y: s32 = ifx settings.window_y != -1000 then cast(s32) settings.window_y else bounds.y + (bounds.h - h) / 2;
 
-    window = SDL_CreateWindow(temp_c_string(window_generic_title), w, h, .OPENGL | .RESIZABLE | .HIDDEN | .HIGH_PIXEL_DENSITY);
+    window = SDL_CreateWindow(temp_c_string(window_generic_title), w, h, .RESIZABLE | .HIDDEN | .HIGH_PIXEL_DENSITY);
     check_sdl(window != null, "SDL_CreateWindow");
     SDL_SetWindowPosition(window, x, y);
 
-    gl_context = SDL_GL_CreateContext(window);
-    check_sdl(gl_context != null, "SDL_GL_CreateContext");
+    init_renderer(window);
 
     platform_set_border_color();
 }
@@ -397,6 +388,12 @@ get_window_display_scale :: () -> float {
     return ifx scale > 0 then scale else 1.0;
 }
 
+get_window_pixel_size :: () -> s32, s32 {
+    w, h: s32;
+    check_sdl(SDL_GetWindowSizeInPixels(window, *w, *h), "SDL_GetWindowSizeInPixels");
+    return w, h;
+}
+
 wake_up_main_thread :: () {
     event: SDL_Event;
     event.user.type = wake_event_type;
@@ -412,7 +409,6 @@ window_event_watch :: (userdata: *void, event: *SDL_Event) -> bool #c_call {
     if !SDL_IsMainThread() return true;
     if !allow_window_event_redraw return true;
     if SDL_GetWindowFromID(event.window.windowID) != window return true;
-    if SDL_GL_GetCurrentContext() != gl_context return true;
 
     jai_context := cast(*#Context) userdata;
     push_context jai_context.* {
@@ -427,7 +423,7 @@ redraw_window :: () {
     allow_window_event_redraw = false;
     defer allow_window_event_redraw = true;
 
-    width, height := Simp.get_render_dimensions(window);
+    width, height := get_window_pixel_size();
     if width < MIN_WINDOW_WIDTH || height < MIN_WINDOW_HEIGHT return;
 
     for * editor : open_editors {
@@ -440,7 +436,7 @@ redraw_window :: () {
     auto_release_temp();
     update_frame_time();
     update_window_size(width, height);
-    draw_frame(handle_input = false);
+    draw_frame(handle_input = false, wait_for_swapchain = false);
 }
 
 update_frame_time :: () {
@@ -453,7 +449,6 @@ update_frame_time :: () {
 update_window_size :: (w: s64, h: s64) {
     window_width  = w;
     window_height = h;
-    Simp.update_window(window);
     screen = make_rect(0, 0, window_width, window_height);
     new_dpi_scale := get_window_display_scale();
     if new_dpi_scale != dpi_scale {
@@ -922,7 +917,6 @@ themes_dir:   string;
 focus_executable_args: [] string;
 
 window: *SDL_Window;
-gl_context: SDL_GLContext;
 wake_event_type: u32;
 
 window_generic_title: string = ---;
@@ -1070,6 +1064,7 @@ focus_allocator: Allocator;
 #load "deferred_actions.jai";
 #load "history.jai";
 #load "registry.jai";
+#load "render.jai";
 
 #load "utils/array.jai";
 #load "utils/aho_corasick.jai";
@@ -1184,7 +1179,7 @@ BASE_REGEX_FLAGS : re.ParseFlags : (.LikePerl | .NeverCapture) & ~.OneLine;
 
 File_Async :: #import "File_Async";
 
-Simp  :: #import "Simp"(use_sdl = true);
+Simp :: #import "Simp"(use_sdl = true, font_metrics_only = true);
 #import "SDL3";
 
 MAX_BUFFER_SIZE_FOR_HIGHLIGHTS :: 5 * 1024 * 1024;

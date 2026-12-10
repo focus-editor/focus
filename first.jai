@@ -68,6 +68,11 @@ build :: () {
         }
     }
 
+    if options.output_type != .NO_OUTPUT {
+        built := build_shaders();
+        if !built exit(1);
+    }
+
     options.output_path = build_dir;
     make_directory_if_it_does_not_exist(build_dir);
 
@@ -218,6 +223,63 @@ build :: () {
         #import "MacOS_Bundler";
         #import "File";
     }
+}
+
+build_shaders :: () -> bool {
+    File_Utilities :: #import "File_Utilities";
+
+    Shader :: struct {
+        source:  string;
+        output:  string;
+        profile: string;
+        entry:   string;
+    }
+
+    SHAPES :: "src/shaders/editor_shapes.hlsl";
+    SHADERS :: Shader.[
+        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.vs.dxil",       "vs_6_0", "vs_main"},
+        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.solid.dxil",    "ps_6_0", "ps_solid"},
+        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.rounded.dxil",  "ps_6_0", "ps_rounded"},
+        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.gradient.dxil", "ps_6_0", "ps_gradient"},
+    ];
+
+    for shader : SHADERS {
+        source_time, source_exists := File_Utilities.file_modtime(shader.source);
+        if !source_exists {
+            compiler_report(tprint("Could not read shader modification time: '%'.", shader.source));
+            return false;
+        }
+
+        output_time, output_size, output_exists := File_Utilities.file_modtime_and_size(shader.output);
+        if output_exists && output_size > 0 && output_time >= source_time continue;
+
+        output_dir := path_strip_filename(shader.output);
+        if output_dir && !make_directory_if_it_does_not_exist(output_dir, recursive = true) {
+            compiler_report(tprint("Could not create shader output directory '%'.", output_dir));
+            return false;
+        }
+
+        temp_output := tprint("%.tmp", shader.output);
+        defer file_delete(temp_output);
+
+        print("Compiling shader %\n", shader.output);
+        result := run_command("dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
+        if result.type == .FAILED_TO_LAUNCH {
+            compiler_report("Could not launch dxc. Make sure it is on PATH.");
+            return false;
+        }
+        if result.type != .EXITED || result.exit_code != 0 {
+            compiler_report(tprint("dxc failed for '%' (entry '%', result %, exit code %).", shader.source, shader.entry, result.type, result.exit_code));
+            return false;
+        }
+
+        if !File_Utilities.atomic_file_replace_or_just_rename_if_destination_file_does_not_exist(temp_output, shader.output) {
+            compiler_report(tprint("Could not install compiled shader '%'.", shader.output));
+            return false;
+        }
+    }
+
+    return true;
 }
 
 check_compiler_version :: () {
