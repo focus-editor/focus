@@ -151,6 +151,8 @@ convert_to_temporary_glyphs :: (font: *Dynamic_Font, s: string) -> width_in_pixe
 }
 
 draw_code :: (font: *Dynamic_Font, x: s64, y: s64, char_x_advance: float, line_height: float, visible_lines: [] Code_Line, selections: [] Offset_Range = .[], tab_size: s64 = 4, start_col := 0, $is_colored := true) {
+    #if font_metrics_only return;
+
     // Setup OpenGL stuff. We do it all in one place because it's easier and there will be only one backend - GL.
     // Otherwise we would have to create temporary glyphs and pass them on to the backend draw function.
     CheckInit();
@@ -274,6 +276,8 @@ draw_code :: (font: *Dynamic_Font, x: s64, y: s64, char_x_advance: float, line_h
 // @Copypasta: some GL copypasta present
 // We represent highlights as an array of bools, which is wasteful but we don't care
 draw_text_with_highlights :: (font: *Dynamic_Font, x: s64, y: s64, text: string, highlights: [] bool, color: u8, highlight_color: u8) -> width: s64 {
+    #if font_metrics_only return get_text_width(font, text);
+
     if !text return 0;
 
     assert(text.count == highlights.count, "In Simp.draw_text_with_highlights, the text length doesn't match the highlight length");

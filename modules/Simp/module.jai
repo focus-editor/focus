@@ -1,4 +1,4 @@
-#module_parameters (render_api := Render_API.OPENGL, use_sdl := false) {
+#module_parameters (render_api := Render_API.OPENGL, use_sdl := false, font_metrics_only := false) {
     Render_API :: enum {
         NONE;
         SOFTWARE;
@@ -130,6 +130,7 @@ draw_text :: (font: *Dynamic_Font, x: s64, y: s64, text: string, color: u8) -> w
 }
 
 draw_prepared_text :: (font: *Dynamic_Font, x: s64, y: s64, color: u8) {
+    #if font_metrics_only return;
     generate_quads_for_prepared_text(font, x, y);
     draw_generated_quads(font, color);
 }

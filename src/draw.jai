@@ -1,14 +1,13 @@
-draw_frame :: (handle_input := true) {
+draw_frame :: (handle_input := true, wait_for_swapchain := true) {
     draw_handles_input = handle_input;
     defer draw_handles_input = true;
 
     if SDL_GetWindowFlags(window) & .MINIMIZED return;
     if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT return;
 
-    {
-        c := map_color_to_vec4(Color.BACKGROUND_1);
-        Simp.clear_render_target(c.x, c.y, c.z, c.w);
-    }
+    background := map_color_to_vec4(Color.BACKGROUND_1);
+    assert(scissor_stack.count == 0);
+    begin_frame();
 
     maybe_set_hot_or_active(.none, screen, .NORMAL);
 
@@ -62,7 +61,10 @@ draw_frame :: (handle_input := true) {
         ui.active_last_frame = ui.active;
     }
 
-    Simp.swap_buffers(window);
+    assert(scissor_stack.count == 0);
+    if !present_frame(window, background, wait_for_swapchain) && !wait_for_swapchain {
+        redraw_requested = true;
+    }
 }
 
 draw_editor_pane :: (using pane: *Editor_Pane, rect: Rect, root_pane_id: Ui_Id, unique_pane_id: int) {
@@ -186,14 +188,12 @@ draw_welcome_screen :: (main_area: Rect) {
     {
         draw_rect(left_area, .BACKGROUND_3, extra_draw_info = .{is_background = true});
 
-        Simp.set_shader_for_rects();
-
         circle := logo_rect;
-        draw_rounded_rect(circle, Color.BACKGROUND_1, radius = circle.w / 2, set_shader = false);
+        draw_rounded_rect(circle, Color.BACKGROUND_1, radius = circle.w / 2);
         circle = shrink(circle, shrink_step);
-        draw_rounded_rect(circle, Color.BACKGROUND_0, radius = circle.w / 2, set_shader = false);
+        draw_rounded_rect(circle, Color.BACKGROUND_0, radius = circle.w / 2);
         circle = shrink(circle, shrink_step);
-        draw_rounded_rect(circle, Color.BACKGROUND_3, radius = circle.w / 2, set_shader = false);
+        draw_rounded_rect(circle, Color.BACKGROUND_3, radius = circle.w / 2);
 
         font := get_font(.ui_big);
         version_text := tprint("Version %", VERSION);
@@ -625,8 +625,6 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
     if rect.w > rect.h then rect = cut_right(rect, rect.h);
     if rect.h > rect.w then rect = cut_bottom(rect, rect.w);
 
-    Simp.immediate_flush();
-
     draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_0, radius = 0.1, shadow_size = get_char_size(), extra_draw_info = .{is_background = true});
     widget_size := get_line_height();
     bottom, top := cut_bottom(rect, widget_size);
@@ -666,8 +664,6 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
     draw_gradient_rect(alpha_rect, .alpha_horizontal_1d, 1.0);
     draw_gradient_rect(main_rect, color_picker_dialog.mode, color_picker_dialog.value);
 
-    Simp.set_shader_for_color(enable_blend = true);
-
     inner := axis_rect;
     inner.y += inner.h * color_picker_dialog.value - dpi_scale;
     inner.h = 3 * dpi_scale;
@@ -696,8 +692,6 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
     label   := slice("RGBHSL", xx color_picker_dialog.mode, 1);
     pressed := draw_icon_button(mode_id, mode_rect, label);
     if pressed  color_picker_set_mode(color_picker_dialog.mode + 1);
-
-    Simp.immediate_flush();
 }
 
 maybe_draw_build_panel :: () -> (drawn: bool = false, editor_rect: Rect = .{}) {
@@ -1197,7 +1191,6 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         cursors_active := editor_is_active && active_global_widget == .editors;
 
         if !search_bar_is_open(editor) {
-            Simp.set_shader_for_rects();
             for cursor : cursors {
                 if has_selection(cursor) {
                     // Draw selections
@@ -1243,7 +1236,6 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         // Draw indent guides
         if should_draw_indent_guides(buffer_settings) && !as_build_panel {
             guide := Rect.{ text_origin.x, text_origin.y - visible_lines_start * line_height, 1, line_height };
-            Simp.set_shader_for_color(enable_blend = true);
 
             current_level := -1;
             for line_num : visible_lines_start .. visible_lines_end {
@@ -1300,14 +1292,13 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
 
         // Draw inactive cursors before text
         if !cursors_active && !search_bar_is_open(editor) && buffer_settings.cursor_as_block && !as_build_panel {
-            Simp.set_shader_for_rects();
             for cursor : cursors {
                 if cursor.pos < visible_offset_range.start || cursor.pos > visible_offset_range.end continue;
                 screen_pos := get_cursor_screen_pos(text_origin, cursor_coords[it_index].pos);
 
                 rect := make_rect(screen_pos.x, screen_pos.y, char_x_advance, line_height);
-                draw_rounded_rect(rect, Color.CURSOR, radius = get_rounding_radius_small(), set_shader = true);
-                draw_rounded_rect(shrink(rect, 1), Color.BACKGROUND_0, radius = get_rounding_radius_small(), set_shader = false);
+                draw_rounded_rect(rect, Color.CURSOR, radius = get_rounding_radius_small());
+                draw_rounded_rect(shrink(rect, 1), Color.BACKGROUND_0, radius = get_rounding_radius_small());
             }
         }
 
@@ -1345,8 +1336,6 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
 
         // Draw continuation markers for wrapped lines
         if line_wrap_is_active(editor) && line_number_panel.w == 0 && !as_build_panel {
-            Simp.set_shader_for_rects();
-
             radius   := char_x_advance / 4;
             y_offset := (get_font(.editor).character_height - char_x_advance / 2) / 2;
 
@@ -1355,9 +1344,9 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                 if end_offset < buffer.bytes.count && buffer.bytes[end_offset] != #char "\n" && !is_last_line(editor, buffer, line_num) {
                     y := pen.y - line_height * (line_num - visible_lines_start) + y_offset;
                     right_mark := align_to_grid(expand(Rect.{ rect.x + rect.w + 1, y, 0, 0 }, radius));
-                    draw_rounded_rect(right_mark, Color.CODE_DEFAULT, radius, set_shader = false);
+                    draw_rounded_rect(right_mark, Color.CODE_DEFAULT, radius);
                     left_mark := align_to_grid(expand(Rect.{ rect.x + 1, y - line_height, 0, 0 }, radius));
-                    draw_rounded_rect(left_mark, Color.CODE_DEFAULT, radius, set_shader = false);
+                    draw_rounded_rect(left_mark, Color.CODE_DEFAULT, radius);
                 }
             }
         }
@@ -1368,7 +1357,6 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         cursors_are_visible := should_draw_cursors() && !search_bar_is_open(editor);
 
         if cursors_active {
-            Simp.set_shader_for_rects();
             for cursor : cursors {
                 if cursor.pos < visible_offset_range.start || cursor.pos > visible_offset_range.end {
                     cursors_off_screen += 1;
@@ -1384,7 +1372,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
 
                 cursor_rect := make_rect(screen_pos.x, screen_pos.y, cursor_width, line_height);
                 cursor_rect = align_to_grid(cursor_rect);
-                draw_rounded_rect(cursor_rect, Color.CURSOR, radius = get_rounding_radius_small(), set_shader = true);
+                draw_rounded_rect(cursor_rect, Color.CURSOR, radius = get_rounding_radius_small());
 
                 // Draw the letter on top for better visibility
                 if cursor_as_block {
@@ -1401,8 +1389,6 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
     draw_scrollbar(rect_with_scrollbar, content_height, viewport.top, viewport.scroll_y.target, min_y_scroll, max_y_scroll, scrollbar_id, as_build_panel);
 
     if !line_wrap_is_active(editor) && buffer_settings.show_scrollbar_marks {
-        Simp.set_shader_for_color(enable_blend = true);
-
         marks_rect := cut_right(rect_with_scrollbar, get_scrollbar_width());
         marks_rect =  cut_top(marks_rect, rect.h * max_y_scroll / content_height);
         marks_rect_top := marks_rect.y + marks_rect.h;
@@ -2156,7 +2142,7 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
             cursor_y := status_bar_rect.y + (status_bar_rect.h - get_line_height()) / 2;
             cursor_rect := align_to_grid(make_rect(cursor_indicator_x - cursor_width - padding, cursor_y, cursor_width, get_line_height()));
 
-            if should_draw_cursors() then draw_rounded_rect(cursor_rect, Color.CURSOR, radius = get_rounding_radius_small(), set_shader = true);
+            if should_draw_cursors() then draw_rounded_rect(cursor_rect, Color.CURSOR, radius = get_rounding_radius_small());
 
             hover_rect := Rect.{ cursor_rect.x - padding, status_bar_rect.y, cursor_rect.w + padding + width + 2 * padding, status_bar_rect.h };
             cursor_number_id := get_ui_id_from_loc(parent_id = editor_ui_id);
@@ -3572,18 +3558,24 @@ draw_code :: (font: *Simp.Dynamic_Font, pen: Vector2, code_lines: [] Simp.Code_L
 
 Corner_Rounding :: enum { none; in; out; }
 
-draw_rounded_rect :: (rect: Rect, color: Color, radius := 0.0, softness := 1.0, opacity := 1.0, $set_shader := true, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
+rect_to_render_pixels :: inline (rect: Rect) -> Rect {
+    return .{ rect.x, screen.h - (rect.y + rect.h), rect.w, rect.h };
+}
+
+draw_rounded_quad :: inline (rect: Rect, color: Vector4, center: Vector2, size: Vector2, radius: float, softness: float) {
+    emit_quad(rect_to_render_pixels(rect), color, color, color, color, style = .rounded, center = .{center.x, screen.h - center.y}, params = .{size.x, size.y, radius, softness});
+}
+
+draw_rounded_rect :: (rect: Rect, color: Color, radius := 0.0, softness := 1.0, opacity := 1.0, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
     if !is_valid(rect) return;
-    #if set_shader then Simp.set_shader_for_rects(extra_draw_info);
 
     color_vec4 := map_color_to_vec4(color);
     color_vec4.w *= opacity;
     draw_rounded_rect_raw(rect, color_vec4, radius, softness);
 }
 
-draw_rounded_rect_with_raw_color :: (rect: Rect, color_vec4: Vector4, radius := 0.0, softness := 1.0, $set_shader := true) {
+draw_rounded_rect_with_raw_color :: (rect: Rect, color_vec4: Vector4, radius := 0.0, softness := 1.0) {
     if !is_valid(rect) return;
-    #if set_shader then Simp.set_shader_for_rects();
     draw_rounded_rect_raw(rect, color_vec4, radius, softness);
 }
 
@@ -3592,7 +3584,7 @@ draw_rounded_rect_raw :: inline (rect: Rect, color_vec4: Vector4, radius: float,
 
     center := Vector2.{ x = rect.x + rect.w / 2, y = rect.y + rect.h / 2 };
     size   := Vector2.{ x = rect.w / 2, y = rect.h / 2 };
-    Simp.immediate_rounded_rect(bottom_left(rect), top_right(rect), color_vec4, center, size, radius, softness);
+    draw_rounded_quad(rect, color_vec4, center, size, radius, softness);
 }
 
 draw_rounded_rect_with_corners :: (rect: Rect, color: Color,
@@ -3612,49 +3604,46 @@ draw_rounded_rect_with_corners :: (rect: Rect, color: Color,
     color_vec4 := map_color_to_vec4(color);
     color_vec4.w *= alpha;
 
-    Simp.set_shader_for_rects(extra_draw_info);
-
     // Draw top corners
     if tl == {
         case .in;
             corner, top = cut_left(top, radius);
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, center, size, radius, softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, center, size, radius, softness);
         case .out;
             corner = top; corner.w = radius; corner.x -= radius;
             fake_center := center - Vector2.{ x = rect.w - 1, y = -1 };
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, fake_center, size, radius, -softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, fake_center, size, radius, -softness);
     }
     if tr == {
         case .in;
             corner, top = cut_right(top, radius);
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, center, size, radius, softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, center, size, radius, softness);
         case .out;
             corner = top; corner.w = radius; corner.x += top.w;
             fake_center := center + Vector2.{ x = rect.w - 1, y = 1 };
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, fake_center, size, radius, -softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, fake_center, size, radius, -softness);
     }
 
     // Draw bottom corners
     if bl == {
         case .in;
             corner, bottom = cut_left(bottom, radius);
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, center, size, radius, softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, center, size, radius, softness);
         case .out;
             corner = bottom; corner.w = radius; corner.x -= radius;
             fake_center := center - Vector2.{ x = rect.w - 1, y = 1 };
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, fake_center, size, radius, -softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, fake_center, size, radius, -softness);
     }
     if br == {
         case .in;
             corner, bottom = cut_right(bottom, radius);
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, center, size, radius, softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, center, size, radius, softness);
         case .out;
             corner = bottom; corner.w = radius; corner.x += bottom.w;
             fake_center := center + Vector2.{ x = rect.w - 1, y = -1 };
-            if is_valid(corner) Simp.immediate_rounded_rect(bottom_left(corner), top_right(corner), color_vec4, fake_center, size, radius, -softness);
+            if is_valid(corner) draw_rounded_quad(corner, color_vec4, fake_center, size, radius, -softness);
     }
 
-    Simp.set_shader_for_color(enable_blend = true, extra_draw_info = extra_draw_info);
     draw_rect_with_raw_color(base, color_vec4);
     draw_rect_with_raw_color(top, color_vec4);
     draw_rect_with_raw_color(bottom, color_vec4);
@@ -3676,80 +3665,66 @@ draw_rounded_rect_with_shadow :: (rect: Rect, color: Color, radius := 0.0, shado
     center := Vector2.{ x = rect.x + rect.w / 2, y = rect.y + rect.h / 2 };
     size   := Vector2.{ x = rect.w / 2, y = rect.h / 2 };
 
-    Simp.set_shader_for_rects(extra_draw_info);
+    draw_rounded_quad(top,    shadow_color, center, size, radius, shadow_size);
+    draw_rounded_quad(bottom, shadow_color, center, size, radius, shadow_size);
+    draw_rounded_quad(left,   shadow_color, center, size, radius, shadow_size);
+    draw_rounded_quad(right,  shadow_color, center, size, radius, shadow_size);
 
-    Simp.immediate_rounded_rect(bottom_left(top),    top_right(top),    shadow_color, center, size, radius, softness = shadow_size);
-    Simp.immediate_rounded_rect(bottom_left(bottom), top_right(bottom), shadow_color, center, size, radius, softness = shadow_size);
-    Simp.immediate_rounded_rect(bottom_left(left),   top_right(left),   shadow_color, center, size, radius, softness = shadow_size);
-    Simp.immediate_rounded_rect(bottom_left(right),  top_right(right),  shadow_color, center, size, radius, softness = shadow_size);
-
-    draw_rounded_rect(rect, color, radius = radius, set_shader = false, extra_draw_info = .{is_background = true});
+    draw_rounded_rect(rect, color, radius = radius);
 }
 
 draw_circle :: (center: Vector2, color: Color, radius: float, softness := 1.0) {
     if radius <= 0 then radius = get_rounding_radius();
-
     rect := Rect.{ x = center.x - radius, y = center.y - radius, w = radius * 2, h = radius * 2 };
-
-    p0 := bottom_left(rect);
-    p2 := top_right(rect);
-
-    Simp.immediate_rounded_rect(p0, p2, map_color_to_vec4(color), center, .{}, radius, softness);
+    draw_rounded_quad(rect, map_color_to_vec4(color), center, .{}, radius, softness);
 }
 
 draw_top_down_shadow :: (rect: Rect) {
     t := Color.SHADOW_TRANSPARENT;
     s := Color.SHADOW_DARK;
-    Simp.set_shader_for_color(enable_blend = true);
     draw_rect_raw(rect, c00 = t, c10 = t, c01 = s, c11 = s);
 }
 
 draw_rect :: (rect: Rect, color: Color, opacity := 1.0, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
-    Simp.set_shader_for_color(enable_blend = true);
-
     color_vec4 := map_color_to_vec4(color);
     color_vec4.w *= opacity;
 
     if extra_draw_info.is_translucent_on_the_right {
         trans := color_vec4;
         trans.w = 0;
-        using rect;
-        Simp.immediate_quad(x, y, x + w, y + h, color_vec4, color_vec4, trans, trans);
+        emit_quad(rect_to_render_pixels(rect), color_vec4, trans, color_vec4, trans);
     } else {
         draw_rect_with_raw_color(rect, color_vec4);
     }
 }
 
-draw_rect_raw :: inline (using rect: Rect, color: Color) {
-    Simp.immediate_quad(x, y, x + w, y + h, map_color_to_vec4(color));
+draw_rect_raw :: inline (rect: Rect, color: Color) {
+    draw_rect_with_raw_color(rect, map_color_to_vec4(color));
 }
 
 draw_rect_with_raw_color :: inline (using rect: Rect, color_vec4: Vector4) {
-    Simp.immediate_quad(x, y, x + w, y + h, color_vec4);
+    emit_quad(rect_to_render_pixels(rect), color_vec4, color_vec4, color_vec4, color_vec4);
 }
 
 draw_rect_raw :: inline (using rect: Rect, c00: Color, c01: Color, c10: Color, c11: Color) {
-    Simp.immediate_quad(x, y, x + w, y + h, map_color_to_vec4(c00), map_color_to_vec4(c01), map_color_to_vec4(c10), map_color_to_vec4(c11));
+    emit_quad(rect_to_render_pixels(rect), map_color_to_vec4(c01), map_color_to_vec4(c11), map_color_to_vec4(c00), map_color_to_vec4(c10));
 }
 
 draw_gradient_rect :: (rect: Rect, mode: Gradient_Mode, value: float, color_vec4 := Vector4.{1, 1, 1, 1}) {
-    Simp.set_shader_for_gradient(cast,force(Vector4) rect, xx mode, value);
-    draw_rect_with_raw_color(rect, color_vec4);
-    Simp.immediate_flush();
+    emit_quad(rect_to_render_pixels(rect), color_vec4, color_vec4, color_vec4, color_vec4, style = .gradient, params = .{ cast(float) cast(u8) mode, value, 0, 0 });
 }
 
 draw_top_shadow :: (using rect: Rect, size: float = 10.0) {
-    Simp.set_shader_for_color(enable_blend = true);
-    s := map_color_to_vec4(Color.SHADOW_DARK);
-    t := map_color_to_vec4(Color.SHADOW_TRANSPARENT);
-    Simp.immediate_quad(x, y + h, x + w, y + h + size * dpi_scale, c00 = s, c01 = t, c10 = s, c11 = t);
+    s := Color.SHADOW_DARK;
+    t := Color.SHADOW_TRANSPARENT;
+    draw_rect_raw(.{x, y + h, w, size * dpi_scale}, s, t, s, t);
 }
 
 draw_bottom_shadow :: (using rect: Rect, size: float = 10.0) {
-    Simp.set_shader_for_color(enable_blend = true);
-    s := map_color_to_vec4(Color.SHADOW_DARK);
-    t := map_color_to_vec4(Color.SHADOW_TRANSPARENT);
-    Simp.immediate_quad(x, y, x + w, y - size * dpi_scale, c00 = s, c01 = t, c10 = s, c11 = t);
+    s := Color.SHADOW_DARK;
+    t := Color.SHADOW_TRANSPARENT;
+    height := size * dpi_scale;
+    draw_rect_raw(.{x, y - height, w, height}, t, s, t, s);
 }
 
 get_list_dialog_metrics :: () -> margin: float, padding: float, input_rect_height: float, entry_height: float {
@@ -3990,15 +3965,13 @@ push_scissor :: (rect: Rect) {
 }
 
 pop_scissor :: () {
-    Simp.immediate_flush();  // if we have any remaining vertices, flush them before removing the scissor
-
     assert(scissor_stack.count > 0);
     pop(*scissor_stack);
     if scissor_stack.count > 0 {
         rect := peek(scissor_stack);
         set_scissor_rect(rect);
     } else {
-        Simp.clear_scissor();
+        render_reset_scissor();
     }
 }
 
@@ -4007,7 +3980,9 @@ set_scissor_rect :: (rect: Rect) {
     y0 := cast(s32) rect.y;
     x1 := cast(s32) (rect.x + rect.w);
     y1 := cast(s32) (rect.y + rect.h);
-    Simp.set_scissor(x0, y0, max(x0, x1), max(y0, y1));
+    x1 = max(x0, x1);
+    y1 = max(y0, y1);
+    render_set_scissor(.{ x0, cast(s32) screen.h - y1, x1 - x0, y1 - y0 });
 }
 
 get_ui_id_from_loc :: inline (loc := #caller_location, parent_id: Ui_Id = .none) -> Ui_Id {
