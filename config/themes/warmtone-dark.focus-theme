@@ -36,14 +36,15 @@ ui_error:                               951111FF
 ui_error_bright:                        E73434FF
 ui_success:                             119511FF
 
-region_scope_export:                    1E1E1EFF
-region_scope_file:                      252526A0
-region_scope_module:                    252526A0
+region_scope_export:                    171717FF
+region_scope_file:                      201717FF
+region_scope_module:                    172017FF
 region_header:                          3C3C3CFF
 region_success:                         5E5E5EFF
 region_warning:                         DCDCAAFF
 region_error:                           F48771FF
-region_heredoc:                         252526FF
+# region_heredoc:                         252526FF
+region_heredoc:                         171717FF
 
 build_panel_background:                 171717FF
 build_panel_scrollbar:                  424242FF
