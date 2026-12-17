@@ -212,6 +212,7 @@ ACTIONS_EDITORS :: #run arrays_concat(ACTIONS_COMMON, string.[
     "go_to_next_buffer",
     "toggle_line_wrap",
     "toggle_line_numbers",
+    "toggle_relative_line_numbers",
     "toggle_pane_numbers",
     "toggle_indent_guides",
     "copy_current_line_info",

@@ -231,6 +231,7 @@ active_editor_handle_event :: (editor: *Editor, buffer: *Buffer, event: Input.Ev
 
         case .toggle_line_wrap;                 action_toggle_line_wrap(editor);
         case .toggle_line_numbers;              action_toggle_line_numbers(buffer);
+        case .toggle_relative_line_numbers;     action_toggle_relative_line_numbers(buffer);
         case .toggle_pane_numbers;              action_toggle_pane_numbers();
         case .toggle_indent_guides;             action_toggle_indent_guides(buffer);
 
@@ -4821,9 +4822,33 @@ action_toggle_line_wrap :: (editor: *Editor) {
     redraw_requested = true;
 }
 
+get_line_number_mode :: (buffer: *Buffer) -> Line_Number_Mode {
+    if force_line_number_mode.is_set then return force_line_number_mode.value;
+    if get_settings(buffer).show_line_numbers then return .absolute;
+    return .hidden;
+}
+
 action_toggle_line_numbers :: (buffer: *Buffer) {
-    current := ifx force_show_line_numbers.is_set then force_show_line_numbers.value else get_settings(buffer).show_line_numbers;
-    force_show_line_numbers = some(!current);
+    current := get_line_number_mode(buffer);
+    if current == .hidden {
+        force_line_number_mode = some(Line_Number_Mode.absolute);
+    } else {
+        force_line_number_mode = some(Line_Number_Mode.hidden);
+    }
+    redraw_requested = true;
+}
+
+action_toggle_relative_line_numbers :: (buffer: *Buffer) {
+    current := get_line_number_mode(buffer);
+    if current == .relative {
+        if get_settings(buffer).show_line_numbers {
+            force_line_number_mode = some(Line_Number_Mode.absolute);
+        } else {
+            force_line_number_mode = .{};
+        }
+    } else {
+        force_line_number_mode = some(Line_Number_Mode.relative);
+    }
     redraw_requested = true;
 }
 
@@ -5020,7 +5045,8 @@ most_recent_buffers: [..] Buffer_Id;  // updated when an editor is activated, us
 
 editors: Editor_State;
 
-force_show_line_numbers:  Option(bool);
+Line_Number_Mode :: enum u8 { hidden; absolute; relative; }
+force_line_number_mode:   Option(Line_Number_Mode);
 force_draw_indent_guides: Option(bool);
 
 editor_paste_animations: [..] Paste_Animation;

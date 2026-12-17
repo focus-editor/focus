@@ -837,8 +837,13 @@ get_editor_subrects :: (editor_id: Editor_Id, main_area: Rect, has_status_bar: b
 }
 
 should_show_line_numbers :: (buffer_settings: *Settings) -> bool {
-    if force_show_line_numbers.is_set then return force_show_line_numbers.value;
+    if force_line_number_mode.is_set then return force_line_number_mode.value != .hidden;
     return buffer_settings.show_line_numbers;
+}
+
+should_show_relative_line_numbers :: (buffer_settings: *Settings) -> bool {
+    if force_line_number_mode.is_set then return force_line_number_mode.value == .relative;
+    return false;
 }
 
 should_draw_indent_guides :: (buffer_settings: *Settings) -> bool {
@@ -1709,6 +1714,12 @@ draw_editor_line_numbers :: (editor: *Editor, buffer: *Buffer, line_number_panel
         array_add(*active_lines, line_num);
     }
 
+    relative := should_show_relative_line_numbers(get_settings(buffer));
+    current_line: s32 = -1;
+    if relative && editor.cursors.count > 0 {
+        current_line = offset_to_real_line(buffer, editor.cursors[editor.main_cursor].pos);
+    }
+
     y := text_origin.y + (line_height - char_x_advance) / 2 - visible_lines_start * line_height;
     x := line_number_panel.x + line_number_panel.w - char_x_advance;
 
@@ -1718,24 +1729,26 @@ draw_editor_line_numbers :: (editor: *Editor, buffer: *Buffer, line_number_panel
             line_start := get_line_start_offset(editor, buffer, line_num);
             real_line_num := offset_to_real_line(buffer, line_start);
             if real_line_num != last_line_num {
-                draw_line_number(real_line_num, active_lines, x, y);
+                draw_line_number(real_line_num, active_lines, x, y, current_line, relative);
                 last_line_num = real_line_num;
             }
             y -= line_height;
         }
     } else {
         for line_num : visible_lines_start .. visible_lines_end {
-            draw_line_number(line_num, active_lines, x, y);
+            draw_line_number(line_num, active_lines, x, y, current_line, relative);
             y -= line_height;
         }
     }
 }
 
-draw_line_number :: inline (line_num: s32, active_lines: [] s32, x: float, y: float) {
+draw_line_number :: inline (line_num: s32, active_lines: [] s32, x: float, y: float, current_line: s32, relative: bool) {
     active := array_find(active_lines, line_num);
     color := ifx active then Color.UI_DEFAULT else Color.UI_DIM;
     font := get_font(.editor);
-    width := Simp.prepare_text(font, tprint("%", line_num + 1));
+    number := line_num + 1;
+    if relative && line_num != current_line then number = abs(line_num - current_line);
+    width := Simp.prepare_text(font, tprint("%", number));
     Simp.draw_prepared_text(font, xx (x - width), xx y, color = xx color);
 }
 
