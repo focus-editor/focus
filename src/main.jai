@@ -98,7 +98,8 @@ do_teardown :: () {
     array_free(file_drop.pending_files);
 
     SDL_StopTextInput(window);
-    deinit_pointers();
+    deinit_mouse_pointers();
+    deinit_text();
     deinit_renderer(window);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -253,7 +254,7 @@ run_main_loop :: () {
         mouse.smooth_scroll  = context.config.settings.smooth_scrolling;
 
         if window_size_changed {
-            width, height := Simp.get_render_dimensions(window);
+            width, height := get_window_pixel_size();
             update_window_size(width, height);
         }
 
@@ -1065,6 +1066,7 @@ focus_allocator: Allocator;
 #load "history.jai";
 #load "registry.jai";
 #load "render.jai";
+#load "render_text.jai";
 
 #load "utils/array.jai";
 #load "utils/aho_corasick.jai";
@@ -1154,6 +1156,7 @@ using Basic :: #import "Basic"()(MEMORY_DEBUGGER = DEBUG);
 #import "File_Utilities";
 #import "File_Watcher";
 #import "Flat_Pool";
+#import "freetype";
 #import "Math";
 #import "Process";
 #import "Reflection";
@@ -1179,7 +1182,6 @@ BASE_REGEX_FLAGS : re.ParseFlags : (.LikePerl | .NeverCapture) & ~.OneLine;
 
 File_Async :: #import "File_Async";
 
-Simp :: #import "Simp"(use_sdl = true, font_metrics_only = true);
 #import "SDL3";
 
 MAX_BUFFER_SIZE_FOR_HIGHLIGHTS :: 5 * 1024 * 1024;

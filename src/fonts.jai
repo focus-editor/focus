@@ -55,9 +55,6 @@ refresh_fonts :: () {
 
     style := context.config.style;
 
-    Simp.set_anti_aliasing(style.font_anti_aliasing);
-    Simp.set_hinting(style.font_hinting);
-
     common_icons: String_Builder;
     common_icons.allocator = temp;
     for enum_values_as_enum(Icon) {
@@ -80,12 +77,12 @@ refresh_fonts :: () {
 
         base_size := ifx font_role.source == .main then style.font_size else style.font_ui_size;
         pixel_size := font_pixel_size(base_size + font_role.size_offset + font_zoom_steps);
-        font := Simp.get_font_at_size(source.name, source.data, pixel_size);
+        font := get_font_at_size(source.name, source.data, pixel_size, hinting = style.font_hinting);
         assert(font != null);
         sized_fonts[xx font_role.role] = font;
 
         // Warm every role's atlas to avoid repeated texture uploads during drawing.
-        Simp.prepare_text(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
+        prepare_text(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
     }
 
     update_editor_line_height();
@@ -173,7 +170,7 @@ Font_Role :: enum {
     icons_very_small;
 }
 
-get_font :: inline (role: Font_Role) -> *Simp.Dynamic_Font {
+get_font :: inline (role: Font_Role) -> *Dynamic_Font {
     return sized_fonts[xx role];
 }
 
@@ -255,7 +252,7 @@ load_font_by_name :: (name: string, kind: Font_Kind) -> Loaded_Font, success: bo
         case .ui_bold;        default_size = DEFAULT_FONT_UI_SIZE;
         case .ui_bold_italic; default_size = DEFAULT_FONT_UI_SIZE;
     }
-    font := Simp.get_font_at_size(font_path, font_data, default_size);
+    font := get_font_at_size(font_path, font_data, default_size);
     if font == null {
         free(font_data);
         return .{}, false, tprint("Couldn't initialize font '%' from '%'.", name, font_path);
@@ -313,7 +310,7 @@ FONT_ROLES :: Font_Description.[
 NUM_FONT_ROLES :: #run enum_highest_value(Font_Role) + 1;
 #assert FONT_ROLES.count == NUM_FONT_ROLES;
 
-sized_fonts: [NUM_FONT_ROLES] *Simp.Dynamic_Font;
+sized_fonts: [NUM_FONT_ROLES] *Dynamic_Font;
 
 COMMON_CHARS :: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789… ~!@#$%^&*()-|\"':;_+={}[]\\/`,.<>?АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчщъыьэюя¶•\t\n—–‘’“”«»";
 

@@ -186,7 +186,7 @@ draw_welcome_screen :: (main_area: Rect) {
 
     // Draw the left part
     {
-        draw_rect(left_area, .BACKGROUND_3, extra_draw_info = .{is_background = true});
+        draw_rect(left_area, .BACKGROUND_3);
 
         circle := logo_rect;
         draw_rounded_rect(circle, Color.BACKGROUND_1, radius = circle.w / 2);
@@ -197,15 +197,15 @@ draw_welcome_screen :: (main_area: Rect) {
 
         font := get_font(.ui_big);
         version_text := tprint("Version %", VERSION);
-        version_width := cast(float) Simp.prepare_text(font, version_text);
+        version_width := cast(float) prepare_text(font, version_text);
         if version_width / info_area.w > 0.8 {
             font = get_font(.ui);
-            version_width = cast(float) Simp.prepare_text(font, version_text);
+            version_width = cast(float) prepare_text(font, version_text);
         }
         if version_width < info_area.w {
             x := (info_area.w - version_width) / 2;
             y := info_area.y + info_area.h - shrink_step - get_font_line_height(.ui);
-            Simp.draw_prepared_text(font, xx x, xx y, color = xx Color.UI_DIM);
+            draw_prepared_text(font, xx x, xx y, color = xx Color.UI_DIM);
 
             // Copy version when clicking on it
             {
@@ -219,16 +219,16 @@ draw_welcome_screen :: (main_area: Rect) {
                 if is_hovering_over(version_ui_id) then draw_tooltip_bottom_left("Click to copy to clipboard", Vector2.{ mouse.pointer.x, y });
             }
 
-            date_width := Simp.prepare_text(get_font(.ui_medium), RELEASE_DATE);
+            date_width := prepare_text(get_font(.ui_medium), RELEASE_DATE);
             x = (info_area.w - date_width) / 2;
             y -= 1.5 * get_font_line_height(.ui_big);
-            Simp.draw_prepared_text(get_font(.ui_medium), xx x, xx y, color = xx Color.UI_DIM);
+            draw_prepared_text(get_font(.ui_medium), xx x, xx y, color = xx Color.UI_DIM);
         }
     }
 
     // Draw the right part
     {
-        draw_rect(right_area, .BACKGROUND_0, extra_draw_info = .{is_background = true});
+        draw_rect(right_area, .BACKGROUND_0);
 
         Shortcut :: struct { action: Action_Common; description: string; }
 
@@ -262,12 +262,12 @@ draw_welcome_screen :: (main_area: Rect) {
 
             // Figure out key sequence width for aligning right
             key_sequence_width := 0.0;
-            plus_width  := cast(float) Simp.get_text_width(get_font(.ui), "+");
+            plus_width  := cast(float) get_text_width(get_font(.ui), "+");
             padding_between_parts := plus_width + 2 * padding_h;
 
             for combo_strings: key_sequence_strings {
                 for combo_strings {
-                    key_sequence_width += xx Simp.get_text_width(get_font(.ui), it) + 2 * padding_h;
+                    key_sequence_width += xx get_text_width(get_font(.ui), it) + 2 * padding_h;
                     if it_index < combo_strings.count - 1 {
                         key_sequence_width += plus_width + 2 * padding_h;
                     }
@@ -285,7 +285,7 @@ draw_welcome_screen :: (main_area: Rect) {
                 for combo_strings {
                     x += draw_keycap(get_font(.ui), it, .{x, y}, key_height, text_y, padding_h);
                     if it_index < combo_strings.count - 1 {
-                        Simp.draw_text(get_font(.ui), xx (x + padding_h), xx text_y, "+", xx Color.UI_DEFAULT);
+                        draw_text(get_font(.ui), xx (x + padding_h), xx text_y, "+", xx Color.UI_DEFAULT);
                         x += plus_width + 2 * padding_h;
                     }
                 }
@@ -294,11 +294,11 @@ draw_welcome_screen :: (main_area: Rect) {
             }
 
             if !key_sequence_strings {
-                Simp.draw_text(get_font(.ui), xx (x - padding_h), xx text_y, "-", xx Color.UI_DEFAULT);
+                draw_text(get_font(.ui), xx (x - padding_h), xx text_y, "-", xx Color.UI_DEFAULT);
                 x += padding_between_parts;
             }
 
-            Simp.draw_text(get_font(.ui), xx (x + padding_h * 10), xx text_y, shortcut.description, xx Color.UI_DEFAULT);
+            draw_text(get_font(.ui), xx (x + padding_h * 10), xx text_y, shortcut.description, xx Color.UI_DEFAULT);
 
             y -= line_height;
         }
@@ -326,7 +326,7 @@ draw_user_messages :: (main_area: Rect) {
 
         max_seen_width := 0;
         for line : lines {
-            line_width := Simp.get_text_width(get_font(.ui), line);
+            line_width := get_text_width(get_font(.ui), line);
             max_seen_width = max(line_width, max_seen_width);
         }
         message_height := lines.count * get_font_line_height(.ui) + 2 * padding;
@@ -350,7 +350,7 @@ draw_user_messages :: (main_area: Rect) {
             case .warning;  color = Color.UI_WARNING_DIM;
             case .success;  color = Color.UI_SUCCESS;
         }
-        draw_rounded_rect_with_shadow(message_rect, color, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_shadow(message_rect, color);
 
         text_color := Color.UI_DEFAULT;
         pen_x := cast(s64) (message_rect.x + padding);
@@ -359,7 +359,7 @@ draw_user_messages :: (main_area: Rect) {
         y := pen_y;
         for line : lines {
             x := pen_x;
-            Simp.draw_text(get_font(.ui), x, y, line, xx text_color);
+            draw_text(get_font(.ui), x, y, line, xx text_color);
             y -= xx get_font_line_height(.ui);
         }
 
@@ -390,14 +390,14 @@ draw_key_sequence_in_progress :: (active_editor_rect: Rect) {
     }
 }
 
-draw_keycap :: (font: *Simp.Dynamic_Font, label: string, pos: Vector2, height: float, text_y: float, padding_h: float) -> float {
-    width := cast(float) Simp.prepare_text(font, label) + 2 * padding_h;
+draw_keycap :: (font: *Dynamic_Font, label: string, pos: Vector2, height: float, text_y: float, padding_h: float) -> float {
+    width := cast(float) prepare_text(font, label) + 2 * padding_h;
     rect := align_to_grid(Rect.{pos.x, pos.y, width, height});
     shadow_rect := expand(rect, 1);
     shadow_rect.y -= 2;
     draw_rounded_rect(shadow_rect, Color.BACKGROUND_1);
     draw_rounded_rect(rect, Color.SELECTION_ACTIVE);
-    Simp.draw_prepared_text(font, xx (pos.x + padding_h), xx text_y, xx Color.UI_DEFAULT);
+    draw_prepared_text(font, xx (pos.x + padding_h), xx text_y, xx Color.UI_DEFAULT);
     return rect.w;
 }
 
@@ -451,7 +451,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
     }
     if !is_valid(color_preview_rect) return;
 
-    draw_rounded_rect_with_shadow(color_preview_rect, Color.BACKGROUND_0, radius = 0.1, shadow_size = get_char_size(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(color_preview_rect, Color.BACKGROUND_0, radius = 0.1, shadow_size = get_char_size());
 
     title_bar_rect, panel_body_rect := cut_top(color_preview_rect, get_panel_title_bar_height());
 
@@ -480,7 +480,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
         draw_rect(warning_rect, Color.UI_WARNING_DIM);
         x := cast(s64) (warning_rect.x + padding);
         y := cast(s64) (warning_rect.y + warning_rect.h - padding) - get_font(.ui).character_height;
-        Simp.draw_text(get_font(.ui), x, y, warning_text, xx Color.UI_DEFAULT);
+        draw_text(get_font(.ui), x, y, warning_text, xx Color.UI_DEFAULT);
     } else {
         editor_rect = panel_body_rect;
     }
@@ -497,8 +497,8 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
         defer pop_scissor();
 
         hr:, langs_rect = cut_left(langs_rect, 1);
-        draw_rect(hr, Color.BACKGROUND_1, extra_draw_info = .{is_background = true});
-        draw_rect(langs_rect, Color.BACKGROUND_2, extra_draw_info = .{is_background = true});
+        draw_rect(hr, Color.BACKGROUND_1);
+        draw_rect(langs_rect, Color.BACKGROUND_2);
 
         languages, selected_lang := color_preview_get_languages();
         entry_height := cast(s64) (get_font_line_height(.ui) + padding);
@@ -555,7 +555,7 @@ maybe_draw_color_preview_panel :: (active_editor_rect: Rect) -> (drawn: bool = f
             if it_index + first_visible_language_index == selected_lang {
                 draw_rect(entry_rect, Color.LIST_CURSOR);
             }
-            Simp.draw_text(get_font(.ui), text_x, text_y, lang, xx Color.UI_DEFAULT);
+            draw_text(get_font(.ui), text_x, text_y, lang, xx Color.UI_DEFAULT);
             text_y -= entry_height;
             entry_rect.y -= entry_height;
         }
@@ -625,7 +625,7 @@ draw_color_picker :: (editor_id: Editor_Id, editor: *Editor, buffer: *Buffer, pi
     if rect.w > rect.h then rect = cut_right(rect, rect.h);
     if rect.h > rect.w then rect = cut_bottom(rect, rect.w);
 
-    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_0, radius = 0.1, shadow_size = get_char_size(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_0, radius = 0.1, shadow_size = get_char_size());
     widget_size := get_line_height();
     bottom, top := cut_bottom(rect, widget_size);
     axis_rect, main_rect  := cut_left(top,    widget_size);
@@ -726,7 +726,7 @@ maybe_draw_build_panel :: () -> (drawn: bool = false, editor_rect: Rect = .{}) {
     }
 
     if !is_valid(build_panel_rect) return;
-    draw_rounded_rect_with_shadow(build_panel_rect, Color.BUILD_PANEL_BACKGROUND, radius = 0.1, shadow_size = get_char_size(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(build_panel_rect, Color.BUILD_PANEL_BACKGROUND, radius = 0.1, shadow_size = get_char_size());
 
     title_bar_rect, build_output_rect := cut_top(build_panel_rect, get_panel_title_bar_height());
 
@@ -765,13 +765,13 @@ draw_panel_title_bar :: (rect: Rect, title: string, color: Color, ui_id: Ui_Id, 
     push_scissor(rect);
     defer pop_scissor();
 
-    draw_rect(rect, color, extra_draw_info = .{is_background = true});
+    draw_rect(rect, color);
 
     pen := Vector2.{
         x = rect.x + get_char_x_advance(),
         y = rect.y + (rect.h - get_font(.ui_bold).character_height) / 2 + 2,
     };
-    Simp.draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, title, xx Color.UI_DEFAULT);
+    draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, title, xx Color.UI_DEFAULT);
 
     button_rect := cut_right(rect, rect.h);
     close_button_id := get_ui_id_from_loc(loc);
@@ -782,12 +782,12 @@ draw_panel_title_bar :: (rect: Rect, title: string, color: Color, ui_id: Ui_Id, 
 
     icon_color := ifx is_hovering_over(close_button_id) then Color.UI_DEFAULT else Color.UI_DIM;
     icon_char := convert_utf32_to_utf8(xx Icon.xmark);
-    icon_width := Simp.prepare_text(get_font(.icons), to_string(*icon_char));
+    icon_width := prepare_text(get_font(.icons), to_string(*icon_char));
     icon_x := button_rect.x + (button_rect.w - icon_width) / 2;
-    Simp.draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx icon_color);
+    draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx icon_color);
 
     hr := cut_bottom(rect, 1);
-    draw_rect(hr, Color.BACKGROUND_1, extra_draw_info = .{is_background = true});
+    draw_rect(hr, Color.BACKGROUND_1);
 }
 
 get_editor_subrects :: (editor_id: Editor_Id, main_area: Rect, has_status_bar: bool) -> editor_rect: Rect, status_bar_rect: Rect, line_number_panel: Rect {
@@ -1175,7 +1175,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         }
 
         // Finished working out scroll position, so can now draw background
-        if !as_build_panel then draw_rect(rect, Color.BACKGROUND_0, extra_draw_info = .{is_background = true});
+        if !as_build_panel then draw_rect(rect, Color.BACKGROUND_0);
 
         // Draw buffer regions
         for region : buffer.regions {
@@ -1216,7 +1216,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                         w = rect.w - ifx x_offset == 0 then char_x_advance,   // @Note: text_origin.x is 1 char_x_advance in, so if we can see the beginning of the line, shorten the rect
                         h = line_height,
                     };
-                    draw_rect(line_rect, Color.CURSOR_LINE_HIGHLIGHT, extra_draw_info = .{is_background = true});
+                    draw_rect(line_rect, Color.CURSOR_LINE_HIGHLIGHT);
                 }
             }
         }
@@ -1310,7 +1310,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         pen.y += (line_height - char_x_advance) / 2 - visible_lines_start * line_height;
         pen.x += hidden_chars_on_the_left * char_x_advance;
 
-        code_lines := NewArray(num_visible_lines, Simp.Code_Line, initialize = false,, allocator = temp);
+        code_lines := NewArray(num_visible_lines, Code_Line, initialize = false,, allocator = temp);
         for line_num : visible_lines_start .. visible_lines_end {
             line_start := get_line_start_offset(editor, buffer, line_num);
             length     := get_line_start_offset(editor, buffer, line_num+1) - line_start;
@@ -1319,8 +1319,9 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
             line, tab_spaces = advance_by_chars(line, hidden_chars_on_the_left, tab_size);
             line = take_first_n_chars(line, max_chars_horizontally, tab_size);
             line = trim_right(line, " \r\n");
-            tokens := ifx line then to_view(buffer.tokens, line.data - buffer.bytes.data, line.count) else .[];
-            code_lines[line_num-visible_lines_start] = .{ line = line, start_offset = line_start, tab_spaces = xx tab_spaces, tokens = xx,force tokens };
+            start_offset := ifx line then line.data - buffer.bytes.data else line_start;
+            tokens := to_view(buffer.tokens, start_offset, line.count);
+            code_lines[line_num-visible_lines_start] = .{ line = line, start_offset = xx start_offset, tab_spaces = xx tab_spaces, tokens = tokens };
         }
 
         selections: [..] Offset_Range;
@@ -1378,7 +1379,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                 if cursor_as_block {
                     letter := get_char_at_offset_as_string(buffer, cursor.pos);
                     if letter != "\n" {
-                        Simp.draw_text(get_font(.editor), xx cursor_rect.x, xx (cursor_rect.y + (line_height - char_x_advance) / 2), letter, xx Color.CHAR_UNDER_CURSOR);
+                        draw_text(get_font(.editor), xx cursor_rect.x, xx (cursor_rect.y + (line_height - char_x_advance) / 2), letter, xx Color.CHAR_UNDER_CURSOR);
                     }
                 }
             }
@@ -1446,7 +1447,7 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
     file_info_offset := 0.0;  // when pane numbers are drawn we will use this to offset the pane editors popup
     if has_status_bar {
         status_bar_bg_color := Color.BACKGROUND_4;
-        draw_rect(status_bar_rect, status_bar_bg_color, extra_draw_info = .{is_background = true});
+        draw_rect(status_bar_rect, status_bar_bg_color);
         if #complete buffer_settings.status_bar_position == {
             case .bottom; draw_top_shadow(status_bar_rect);
             case .top; draw_bottom_shadow(status_bar_rect);
@@ -1672,7 +1673,7 @@ draw_editor_line_numbers :: (editor: *Editor, buffer: *Buffer, line_number_panel
     push_scissor(line_number_panel);
     defer pop_scissor();
 
-    draw_rect(line_number_panel, Color.BACKGROUND_0, extra_draw_info = .{is_background = true});
+    draw_rect(line_number_panel, Color.BACKGROUND_0);
 
     // Get the visible lines which have cursors on them (for highlighting)
     active_lines: [..] s32;
@@ -1711,8 +1712,8 @@ draw_line_number :: inline (line_num: s32, active_lines: [] s32, x: float, y: fl
     active := array_find(active_lines, line_num);
     color := ifx active then Color.UI_DEFAULT else Color.UI_DIM;
     font := get_font(.editor);
-    width := Simp.prepare_text(font, tprint("%", line_num + 1));
-    Simp.draw_prepared_text(font, xx (x - width), xx y, color = xx color);
+    width := prepare_text(font, tprint("%", line_num + 1));
+    draw_prepared_text(font, xx (x - width), xx y, color = xx color);
 }
 
 draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Editor_Id, ui_id: Ui_Id, scrollbar_id: Ui_Id, main_area: Rect, rect: Rect, editor_is_active: bool, as_build_panel: bool, tab_size: s32) {
@@ -1754,21 +1755,21 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
 
         top_rect, results_rect := cut_top(bar_rect, top_rect_height);
 
-        draw_rounded_rect_with_shadow(bar_rect, Color.BACKGROUND_3, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_shadow(bar_rect, Color.BACKGROUND_3);
 
         maybe_set_hot_or_active(input_id,   bar_rect, .NORMAL);
         maybe_set_hot_or_active(results_id, bar_rect, .NORMAL);
 
-        numbers_width := cast(float) Simp.prepare_text(get_font(.ui_small), " No results ");
+        numbers_width := cast(float) prepare_text(get_font(.ui_small), " No results ");
         if !is_empty(results) {
-            width := cast(float) Simp.prepare_text(get_font(.ui_small), tprint(" % of % ", selected_result + 1, results.count));
+            width := cast(float) prepare_text(get_font(.ui_small), tprint(" % of % ", selected_result + 1, results.count));
             if width > numbers_width then numbers_width = width;
         }
 
         top_rect = shrink(top_rect, margin);
         numbers_rect, input_rect := cut_right(top_rect, numbers_width + padding);
 
-        Simp.draw_prepared_text(get_font(.ui_small), xx (numbers_rect.x + padding), xx (numbers_rect.y + (numbers_rect.h - get_font(.ui_small).character_height) / 2.0), color = xx Color.UI_DEFAULT);
+        draw_prepared_text(get_font(.ui_small), xx (numbers_rect.x + padding), xx (numbers_rect.y + (numbers_rect.h - get_font(.ui_small).character_height) / 2.0), color = xx Color.UI_DEFAULT);
         input_active := editor_is_active && search_bar.active && active_global_widget == .editors;
         color := ifx !regex_search || (regex_search && regex_is_valid) then Color.UI_DEFAULT else Color.UI_ERROR_BRIGHT;
         draw_text_input(*search_bar.input, input_rect, active = input_active, ui_id = input_id, label = " Find in buffer", margin_right = input_rect.h * 3, color = color);
@@ -1789,7 +1790,7 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
             push_scissor(results_rect);
             defer pop_scissor();
 
-            draw_rect(results_rect, Color.BACKGROUND_0, extra_draw_info = .{is_background = true});  // to make contrasting scopes more visible
+            draw_rect(results_rect, Color.BACKGROUND_0);  // to make contrasting scopes more visible
 
             content_height, max_y_scroll := update_result_list_scroll(
                 results_rect, entry_height, results.count, selected_result, results_id, search_scrollbar_id,
@@ -1830,7 +1831,7 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
                 for visible_scopes {
                     if entry.offset >= it.start && entry.offset <= it.end {
                         scope_rect := cut_right(entry_rect, entry_rect.x + entry_rect.w - text_x + char_x_advance);
-                        draw_rect(scope_rect, get_region_color(it.kind), extra_draw_info = .{is_background = true});
+                        draw_rect(scope_rect, get_region_color(it.kind));
                         break;
                     }
                 }
@@ -1843,7 +1844,7 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
                         redraw_requested = true;
                         break;  // don't finish drawing entries because they are reset
                     }
-                    draw_rect(entry_rect, Color.LIST_CURSOR_LITE, extra_draw_info = .{is_background = true});
+                    draw_rect(entry_rect, Color.LIST_CURSOR_LITE);
                 }
                 if entry_index == selected_result then draw_rect(entry_rect, Color.LIST_CURSOR);
 
@@ -1853,8 +1854,8 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
                 line_range := get_real_line_range(buffer, entry.line);
 
                 // Line number
-                width = xx Simp.prepare_text(get_font(.ui_small), tprint("%", entry.line + 1));
-                Simp.draw_prepared_text(get_font(.ui_small), xx (line_num_x + line_num_col_width - width), xx pen.y, color = xx Color.UI_DIM);
+                width = xx prepare_text(get_font(.ui_small), tprint("%", entry.line + 1));
+                draw_prepared_text(get_font(.ui_small), xx (line_num_x + line_num_col_width - width), xx pen.y, color = xx Color.UI_DIM);
 
                 // Draw code line
                 pen.x = text_x;
@@ -1939,7 +1940,7 @@ draw_pane_editors :: (pane: *Editor_Pane, main_area: Rect, text_offset: Vector2,
     rect.y -= entry_height * (num_visible_entries - 1);
     rect.h *= num_visible_entries;
 
-    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_3, extra_draw_info = .{ is_background = true });
+    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_3);
 
     push_scissor(rect);
     defer pop_scissor();
@@ -2041,7 +2042,7 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
     if context.config.settings.show_pane_numbers {
         pen_x_old := pen.x;
 
-        width := Simp.draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, tprint("%", pane.number), xx Color.UI_DEFAULT);
+        width := draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, tprint("%", pane.number), xx Color.UI_DEFAULT);
         pen.x += width;
 
         // Separator
@@ -2134,9 +2135,9 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
 
         // Maybe draw the number of cursors off screen
         if editor.cursors.count > 1 && cursors_off_screen && buffer_settings.status_bar_show_cursors_off_screen {
-            width := cast(float) Simp.prepare_text(get_font(.ui_bold), tprint("%", cursors_off_screen));
+            width := cast(float) prepare_text(get_font(.ui_bold), tprint("%", cursors_off_screen));
             cursor_indicator_x := pen_x - width - get_char_x_advance();
-            Simp.draw_prepared_text(get_font(.ui_bold), xx cursor_indicator_x, xx pen.y, color = xx Color.CURSOR);
+            draw_prepared_text(get_font(.ui_bold), xx cursor_indicator_x, xx pen.y, color = xx Color.CURSOR);
 
             cursor_width := ifx buffer_settings.cursor_as_block then get_char_x_advance() else 2 * dpi_scale;
             cursor_y := status_bar_rect.y + (status_bar_rect.h - get_line_height()) / 2;
@@ -2157,7 +2158,7 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
             fadeout_rect := cut_rect;
             fadeout_rect.x -= 1; // Sliver sometimes visible on left if we don't do this
             fadeout_rect.w = 4 * padding;
-            draw_rect(fadeout_rect, status_bar_bg_color, extra_draw_info = .{is_background = true, is_translucent_on_the_right = true});
+            draw_rect(fadeout_rect, status_bar_bg_color, fade_out_on_right = true);
         }
     }
 
@@ -2166,8 +2167,8 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
 
 draw_status_bar_label :: inline (label: string, x: float, y: float) -> float {
     font := get_font(.ui_bold);
-    x -= xx Simp.prepare_text(font, label);
-    Simp.draw_prepared_text(font, xx x, xx y, color = xx Color.UI_DIM);
+    x -= xx prepare_text(font, label);
+    draw_prepared_text(font, xx x, xx y, color = xx Color.UI_DIM);
     return x;
 }
 
@@ -2202,31 +2203,31 @@ draw_file_info :: (buffer: Buffer, padding: float, start_pen: Vector2, font_vari
     append_label :: (font_role: Font_Role, label: string, color: Color) #expand {
         font := get_font(font_role);
         `pen.x += `width + padding;
-        `width = xx Simp.prepare_text(font, label);
-        if !dry_run then Simp.draw_prepared_text(font, xx `pen.x, xx `pen.y, color = xx color);
+        `width = xx prepare_text(font, label);
+        if !dry_run then draw_prepared_text(font, xx `pen.x, xx `pen.y, color = xx color);
     }
 
     // Icon + file name
     if flags & .file_name {
         icon_char := convert_utf32_to_utf8(xx ifx buffer.has_file then buffer.file.icon else Icon.text);
-        icon_width := Simp.prepare_text(get_font(.icons), to_string(*icon_char));
+        icon_width := prepare_text(get_font(.icons), to_string(*icon_char));
         icon_x := pen.x - (icon_width - get_font(.icons).em_width) / 2.0;
-        if !dry_run then Simp.draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx file_name_color);
+        if !dry_run then draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx file_name_color);
         width += get_font(.icons).em_width * 1.2;
 
         pen.x += width + padding;
         file_name_font := get_font(.ui);
         if      font_variant == .bold        then file_name_font = get_font(.ui_bold);
         else if font_variant == .bold_italic then file_name_font = get_font(.ui_bold_italic);
-        width = xx Simp.prepare_text(file_name_font, get_buffer_name(buffer));
-        if !dry_run then Simp.draw_prepared_text(file_name_font, xx pen.x, xx pen.y, color = xx file_name_color);
+        width = xx prepare_text(file_name_font, get_buffer_name(buffer));
+        if !dry_run then draw_prepared_text(file_name_font, xx pen.x, xx pen.y, color = xx file_name_color);
     }
 
     if buffer.modified && (flags & .modified) {
         pen.x += width + padding;
-        width = xx Simp.prepare_text(get_font(.icons_very_small), PEN_ICON);
+        width = xx prepare_text(get_font(.icons_very_small), PEN_ICON);
         y_padding := (get_font(.icons).character_height - get_font(.icons_very_small).character_height) / 4.0;
-        if !dry_run then Simp.draw_prepared_text(get_font(.icons_very_small), xx pen.x, xx (pen.y + y_padding), color = xx file_name_color);
+        if !dry_run then draw_prepared_text(get_font(.icons_very_small), xx pen.x, xx (pen.y + y_padding), color = xx file_name_color);
     }
 
     // Maybe warnings
@@ -2324,7 +2325,7 @@ draw_open_file_dialog :: () {
     width := clamp(screen.w * width_percentage, 400 * dpi_scale, 2000 * dpi_scale);
     box_rect := get_list_dialog_rect(width, input_rect_height + entry_height * entries.filtered.count + padding);
     if !is_valid(box_rect) return;
-    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large());
 
     maybe_set_hot_or_active(ui_id, box_rect, .NORMAL);
 
@@ -2362,7 +2363,7 @@ draw_open_file_dialog :: () {
 
             // Figure out how much to pad on the left (if only there were a Javascript library for that…)
             margin_left  := 0.0;
-            for path_chunks { margin_left += cast(float) Simp.get_text_width(get_font(.ui), it) + padding * 2 + half_padding * 3; }
+            for path_chunks { margin_left += cast(float) get_text_width(get_font(.ui), it) + padding * 2 + half_padding * 3; }
 
             margin_delta := margin_left + min_cursor_area_width - input_rect.w;
             if margin_delta > 0 {
@@ -2379,7 +2380,7 @@ draw_open_file_dialog :: () {
             if margin_delta > 0 then dir_rect.x -= margin_delta;
             text_y := dir_rect.y + floor((dir_rect.h - cast(float)get_font(.ui).em_width) / 2);
             for path_chunks {
-                width := cast(float) Simp.prepare_text(get_font(.ui), it);
+                width := cast(float) prepare_text(get_font(.ui), it);
                 dir_rect.w = width + 2 * padding + 2 * half_padding;
                 color := Color.SELECTION_ACTIVE;
                 if draw_handles_input && ui.hot_last_frame == input_id && mouse_pointer_is_within(dir_rect) {
@@ -2401,7 +2402,7 @@ draw_open_file_dialog :: () {
                     }
                 }
                 draw_rounded_rect(dir_rect, color);
-                Simp.draw_prepared_text(get_font(.ui), xx (dir_rect.x + padding + half_padding), xx text_y, color = xx Color.UI_DEFAULT);
+                draw_prepared_text(get_font(.ui), xx (dir_rect.x + padding + half_padding), xx text_y, color = xx Color.UI_DEFAULT);
                 dir_rect.x += dir_rect.w + half_padding;
             }
     }
@@ -2474,9 +2475,9 @@ draw_open_file_dialog :: () {
 
             // Draw file icon
             icon_char := convert_utf32_to_utf8(xx entry.icon);
-            icon_width := Simp.prepare_text(get_font(.icons), to_string(*icon_char));
+            icon_width := prepare_text(get_font(.icons), to_string(*icon_char));
             icon_x := pen.x - (icon_width - get_font(.icons).em_width) / 2.0;
-            Simp.draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx name_color);
+            draw_prepared_text(get_font(.icons), xx icon_x, xx pen.y, color = xx name_color);
 
             // Draw name
             name_highlights: [] bool;
@@ -2491,21 +2492,21 @@ draw_open_file_dialog :: () {
 
             pen.x += xx get_font(.icons).em_width + padding * 1.5;
             if name_highlights {
-                width = xx Simp.draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.entry_name, name_highlights, color = xx name_color, highlight_color = xx Color.LETTER_HIGHLIGHT);
+                width = xx draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.entry_name, xx name_color, name_highlights, highlight_color = xx Color.LETTER_HIGHLIGHT);
             } else {
-                width = xx Simp.draw_text(get_font(.ui), xx pen.x, xx pen.y, entry.entry_name, color = xx name_color);
+                width = xx draw_text(get_font(.ui), xx pen.x, xx pen.y, entry.entry_name, color = xx name_color);
             }
 
             if entry.flags & .MODIFIED {
                 pen.x += width + padding;
-                width = xx Simp.prepare_text(get_font(.icons_very_small), PEN_ICON);
+                width = xx prepare_text(get_font(.icons_very_small), PEN_ICON);
                 y_padding := (get_font(.icons).character_height - get_font(.icons_very_small).character_height) / 4.0;
-                Simp.draw_prepared_text(get_font(.icons_very_small), xx pen.x, xx (pen.y + y_padding), color = xx name_color);
+                draw_prepared_text(get_font(.icons_very_small), xx pen.x, xx (pen.y + y_padding), color = xx name_color);
             }
 
             if entry.flags & .MODIFIED_ON_DISK {
                 pen.x += width + padding;
-                width = xx Simp.draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, "[modified on disk]", color = xx Color.UI_ERROR_BRIGHT);
+                width = xx draw_text(get_font(.ui_bold), xx pen.x, xx pen.y, "[modified on disk]", color = xx Color.UI_ERROR_BRIGHT);
             }
 
 
@@ -2513,9 +2514,9 @@ draw_open_file_dialog :: () {
             pen.x += width + padding;
             if pen.x < path_align_x then pen.x = path_align_x;
             if path_highlights {
-                width = xx Simp.draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.path, path_highlights, color = xx Color.UI_DIM, highlight_color = xx Color.LETTER_HIGHLIGHT);
+                width = xx draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.path, xx Color.UI_DIM, path_highlights, highlight_color = xx Color.LETTER_HIGHLIGHT);
             } else {
-                width = xx Simp.draw_text(get_font(.ui), xx pen.x, xx pen.y, entry.path, color = xx Color.UI_DIM);
+                width = xx draw_text(get_font(.ui), xx pen.x, xx pen.y, entry.path, color = xx Color.UI_DIM);
             }
         }
 
@@ -2561,8 +2562,8 @@ draw_choice_entry_annotation :: (label: string, entry_rect: Rect, name_width: fl
     if !is_valid(rect) return;
 
     font := get_font(.ui_small);
-    width := cast(float) Simp.prepare_text(font, label);
-    if width < rect.w then Simp.draw_prepared_text(font, xx (right(rect) - width), xx y, color = xx Color.UI_DIM);
+    width := cast(float) prepare_text(font, label);
+    if width < rect.w then draw_prepared_text(font, xx (right(rect) - width), xx y, color = xx Color.UI_DIM);
 }
 
 Draw_Entry_Extra_Fn :: #type (entry: *void, entry_rect: Rect, name_width: float, pen: Vector2, margin: float, padding: float);
@@ -2581,7 +2582,7 @@ draw_generic_choice_dialog :: (using dialog: *Generic_Choice_Dialog, ui_id: Ui_I
     width := clamp(screen.w * 0.4, 400 * dpi_scale, 1500 * dpi_scale);
     box_rect := get_list_dialog_rect(width, input_rect_height + entry_height * filtered.count + padding);
     if !is_valid(box_rect) return;
-    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large());
 
     maybe_set_hot_or_active(ui_id, box_rect, .NORMAL);
 
@@ -2635,7 +2636,7 @@ draw_generic_choice_dialog :: (using dialog: *Generic_Choice_Dialog, ui_id: Ui_I
             pen := get_list_entry_pen(entry_rect, margin + padding);
 
             // Draw name
-            width := Simp.draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.name, entry.highlights, color = xx Color.UI_DEFAULT, highlight_color = xx Color.LETTER_HIGHLIGHT);
+            width := draw_text_with_highlights(get_font(.ui), xx pen.x, xx pen.y, entry.name, xx Color.UI_DEFAULT, entry.highlights, highlight_color = xx Color.LETTER_HIGHLIGHT);
 
             if draw_entry_extra then draw_entry_extra(*entry, entry_rect, xx width, pen, margin, padding);
         }
@@ -2677,9 +2678,9 @@ draw_switch_to_project_dialog :: () {
         if !entry.config_parent_dir return;
 
         font := get_font(.ui_small);
-        width := Simp.prepare_text(font, entry.config_parent_dir);
+        width := prepare_text(font, entry.config_parent_dir);
         x := entry_rect.x + entry_rect.w - width - margin;
-        Simp.draw_prepared_text(font, xx x, xx pen.y, color = xx Color.UI_DIM);
+        draw_prepared_text(font, xx x, xx pen.y, color = xx Color.UI_DIM);
     }
 
     label := ifx switch_to_project_dialog.filtered then " Select project to switch to" else tprint(" No projects found in %", projects_dir);
@@ -2733,7 +2734,7 @@ draw_unsaved_buffers_dialog :: () {
             y := entry_rect.y + (entry_rect.h - get_font(.ui).character_height) / 2 + 2 * dpi_scale;
             y = max(y, extra_rect.y + get_font(.ui).character_height / 2); // Clamp to bottom of dialog.
 
-            Simp.draw_text(get_font(.ui), xx x, xx y, extra_files_message, xx Color.UI_WARNING);
+            draw_text(get_font(.ui), xx x, xx y, extra_files_message, xx Color.UI_WARNING);
         }
     }
 
@@ -2788,7 +2789,7 @@ draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, h
 
     maybe_set_hot_or_active(ui_id, box_rect, .NORMAL);
 
-    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3);
 
     header_rect, buffers_rect := cut_top(box_rect, header_height);
     buffers_rect = shrink(buffers_rect, margin);
@@ -2798,14 +2799,14 @@ draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, h
         push_scissor(header_rect);
         defer pop_scissor();
 
-        draw_rounded_rect_with_corners(header_rect, Color.BACKGROUND_4, tl = .in, tr = .in, br = .none, bl = .none, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_corners(header_rect, Color.BACKGROUND_4, tl = .in, tr = .in, br = .none, bl = .none);
 
         pen_x := cast(s32) (header_rect.x + 2 * margin);
         pen_y := cast(s32) (header_rect.y + (header_rect.h - get_font(.ui_medium).character_height) / 2 + 2);
-        Simp.draw_text(get_font(.ui_medium), pen_x, pen_y, header, xx Color.UI_DEFAULT);
+        draw_text(get_font(.ui_medium), pen_x, pen_y, header, xx Color.UI_DEFAULT);
 
         hr := cut_bottom(header_rect, 1);
-        draw_rect(hr, Color.BACKGROUND_1, extra_draw_info = .{is_background = true});
+        draw_rect(hr, Color.BACKGROUND_1);
     }
 
     // Message + extra
@@ -2816,7 +2817,7 @@ draw_generic_confirm_dialog :: (dialog: *Generic_Confirm_Dialog, ui_id: Ui_Id, h
         entry_rect, extra := cut_top(buffers_rect, entry_height);
 
         if message {
-            Simp.draw_text(
+            draw_text(
                 get_font(.ui),
                 xx (entry_rect.x + margin),
                 xx (entry_rect.y + (entry_rect.h - get_font(.ui).character_height) / 2 + 2 * dpi_scale),
@@ -2849,7 +2850,7 @@ draw_confirm_dialog_detail :: (rect: Rect, margin: float, text: string) {
     font := get_font(.ui_bold);
     x := rect.x + margin;
     y := rect.y + (rect.h + font.character_height) / 2 + 2 * dpi_scale;
-    Simp.draw_text(font, xx x, xx y, text, color = xx Color.UI_WARNING);
+    draw_text(font, xx x, xx y, text, color = xx Color.UI_WARNING);
 }
 
 draw_confirm_overwrite_dialog :: () {
@@ -2955,7 +2956,7 @@ draw_search_result_preview :: (buffer: *Buffer, line_range: Offset_Range, match_
     }
 
     if clipped_left {
-        Simp.draw_text(get_font(.editor), xx pen.x, xx pen.y, "…", color = xx Color.UI_DIM);
+        draw_text(get_font(.editor), xx pen.x, xx pen.y, "…", color = xx Color.UI_DIM);
         pen.x += char_x_advance;
     }
 
@@ -2966,9 +2967,9 @@ draw_search_result_preview :: (buffer: *Buffer, line_range: Offset_Range, match_
 
     if preview.count > 0 {
         tokens := to_view(buffer.tokens, preview_start, preview.count);
-        code_lines: [1] Simp.Code_Line;
+        code_lines: [1] Code_Line;
         code_lines[0] = .{ line = preview, tab_spaces = 0, tokens = xx,force tokens };
-        draw_code(get_font(.editor), pen, code_lines, tab_size, is_colored = buffer.tokens.count > 0, start_col = start_col);
+        draw_code(get_font(.editor), pen, code_lines, tab_size, is_colored = buffer.tokens.count > 0, start_col = xx start_col);
     }
 }
 
@@ -3001,7 +3002,7 @@ draw_finder :: () {
         box_rect = make_rect(x, screen.h - height - y, width, height);
         if !is_valid(box_rect) return;
     }
-    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large(), extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(box_rect, Color.BACKGROUND_3, radius = get_rounding_radius_large());
 
     if results {
         template := "% results found";
@@ -3154,8 +3155,8 @@ draw_finder :: () {
             }
 
             // Line number
-            width := cast(float) Simp.prepare_text(get_font(.ui_small), tprint("%", line_num + 1));
-            Simp.draw_prepared_text(get_font(.ui_small), xx (line_num_x + line_num_col_width - width), xx pen.y, color = xx Color.UI_DIM);
+            width := cast(float) prepare_text(get_font(.ui_small), tprint("%", line_num + 1));
+            draw_prepared_text(get_font(.ui_small), xx (line_num_x + line_num_col_width - width), xx pen.y, color = xx Color.UI_DIM);
 
             if max_code_chars > 0 && buffer_needs_tokenizing(buffer) then retokenize(buffer);
 
@@ -3196,7 +3197,7 @@ draw_finder :: () {
             }
             entry_rect := cut_top(files_rect, entry_height);
             pen := get_list_entry_pen(entry_rect, margin + padding);
-            Simp.draw_text(get_font(.ui_small), xx pen.x, xx pen.y, label, xx Color.UI_DIM);
+            draw_text(get_font(.ui_small), xx pen.x, xx pen.y, label, xx Color.UI_DIM);
         }
 
         // Deselect any previously clicked entry
@@ -3217,7 +3218,7 @@ draw_go_to_line_dialog :: (active_editor_rect: Rect) {
     margin  := floor(8 * dpi_scale);
     padding := floor(4 * dpi_scale);
 
-    label_width := cast(float) Simp.prepare_text(get_font(.ui), "Go to line");
+    label_width := cast(float) prepare_text(get_font(.ui), "Go to line");
     width  := max(active_editor_rect.w * 0.5, 6 * get_char_x_advance() + 2 * (margin + padding + 1));
     height := get_font_line_height(.ui) + 2 * (margin + padding + 1);
 
@@ -3232,13 +3233,13 @@ draw_go_to_line_dialog :: (active_editor_rect: Rect) {
     input_rect := shrink(bar_rect, margin);
     input_rect = cut_right(input_rect, input_rect.w - (label_width + margin));
 
-    draw_rounded_rect_with_shadow(bar_rect, Color.BACKGROUND_3, extra_draw_info = .{is_background = true});
+    draw_rounded_rect_with_shadow(bar_rect, Color.BACKGROUND_3);
 
     pen := Vector2.{
         x = bar_rect.x + margin,
         y = bar_rect.y + (bar_rect.h - cast(s32)get_font(.ui).character_height) / 2 + 2,  // sigh
     };
-    Simp.draw_prepared_text(get_font(.ui), xx pen.x, xx pen.y, color = xx Color.UI_DEFAULT);
+    draw_prepared_text(get_font(.ui), xx pen.x, xx pen.y, color = xx Color.UI_DEFAULT);
 
     color := ifx go_to_line_dialog.input_is_valid then Color.UI_DEFAULT else Color.UI_ERROR;
     draw_text_input(*go_to_line_dialog.input, input_rect, ui_id = input_id, active = true, label = " line number", color = color);
@@ -3313,7 +3314,7 @@ draw_range :: (range: Coords_Range, editor: Editor, buffer: Buffer, visible_star
             if next_end < last_char then br = .in;
             if next_end > last_char then br = .out;
         }
-        draw_rounded_rect_with_corners(rect, color, tl, tr, br, bl, alpha = alpha, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_corners(rect, color, tl, tr, br, bl, alpha = alpha);
     }
 }
 
@@ -3335,7 +3336,7 @@ draw_range_full_width_lines :: (range: Coords_Range, editor_rect: Rect, visible_
             line_height,
         };
         if range.start.col != 0  rect = cut_right(rect, (range.end.col - range.start.col) * char_x_advance);
-        draw_rounded_rect_with_corners(rect, color, .in, .in, .in, .in, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_corners(rect, color, .in, .in, .in, .in);
         return;
     }
 
@@ -3363,11 +3364,11 @@ draw_range_full_width_lines :: (range: Coords_Range, editor_rect: Rect, visible_
                 rect.w = 0;
             }
         }
-        draw_rounded_rect_with_corners(rect, color, tl, tr, br, bl, extra_draw_info = .{is_background = true});
+        draw_rounded_rect_with_corners(rect, color, tl, tr, br, bl);
     }
 }
 
-draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active := false, label: string = "", font: *Simp.Dynamic_Font = null, color := Color.UI_DEFAULT, margin_left := 1.0, margin_right := 1.0, progress_bar_value := -1.0) -> became_active := false {
+draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active := false, label: string = "", font: *Dynamic_Font = null, color := Color.UI_DEFAULT, margin_left := 1.0, margin_right := 1.0, progress_bar_value := -1.0) -> became_active := false {
     if !is_valid(rect_) return;
 
     rect := align_to_grid(rect_);  // to get a consistent outline
@@ -3405,7 +3406,7 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
     if is_hovering_over(ui_id) {
         if mouse.left.just_pressed || mouse.left.is_dragging {
             rel_x := cast(s64) (mouse.pointer.x - input_rect.x) + scroll_x;
-            cursor.pos = Simp.get_cursor_pos_for_width(font, input_text, rel_x);
+            cursor.pos = get_cursor_pos_for_width(font, input_text, rel_x);
             if !shift_pressed() && text_input_selection_by_mouse != ui_id then cursor.sel = cursor.pos;
         }
         if mouse.left.just_pressed then text_input_selection_by_mouse = ui_id;
@@ -3415,8 +3416,8 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
     if draw_handles_input && (mouse.left.just_released || !mouse.left.is_down) then text_input_selection_by_mouse = .none;
 
     // @Speed: we currently don't limit the text size, so if it's too big we'll do a lot of work here every frame
-    cursor_pos_x     := Simp.get_text_width(font, slice(input_text, 0, cursor.pos));
-    total_text_width := Simp.get_text_width(font, input_text);
+    cursor_pos_x     := get_text_width(font, slice(input_text, 0, cursor.pos));
+    total_text_width := get_text_width(font, input_text);
 
     scroll_x_target := scroll_anim.target;
     if cursor_pos_x - scroll_x_target >= cast(s32) input_rect.w then scroll_x_target = cast(s32) cursor_pos_x - cast(s32) input_rect.w;
@@ -3437,7 +3438,7 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
     cursor_rect.x = x + cursor_pos_x;
 
     if cursor.pos != cursor.sel {
-        cursor_sel_x := Simp.get_text_width(font, slice(input_text, 0, cursor.sel));
+        cursor_sel_x := get_text_width(font, slice(input_text, 0, cursor.sel));
         left  := min(cursor_pos_x, cursor_sel_x);
         right := max(cursor_pos_x, cursor_sel_x);
         selection_rect := cursor_rect;
@@ -3448,9 +3449,9 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
 
     y := input_rect.y + (input_rect.h - font.character_height) / 2 + 2 * dpi_scale;  // I don't know why we need this extra + 2, but without it the text doesn't look in the right place
 
-    if !input_text then Simp.draw_text(font, xx x, xx y, label, color = xx Color.TEXT_INPUT_LABEL);
+    if !input_text then draw_text(font, xx x, xx y, label, color = xx Color.TEXT_INPUT_LABEL);
     if active then draw_rect(cursor_rect, Color.CURSOR);
-    Simp.draw_text(font, xx x, xx y, input_text, color = xx color);
+    draw_text(font, xx x, xx y, input_text, color = xx color);
 
     return became_active;
 }
@@ -3515,11 +3516,11 @@ draw_icon_button :: (ui_id: Ui_Id, rect: Rect, icon: string, $toggle := false, t
     }
 
     font := get_font(.icons_small);
-    text_w := cast(float) Simp.prepare_text(font, icon);
+    text_w := cast(float) prepare_text(font, icon);
     text_x := btn.x + btn.w / 2 - text_w / 2 + 1;
     text_y := btn.y + btn.h / 2 - font.character_height / 2 + 1;
     text_color := ifx lit then Color.UI_DEFAULT else Color.UI_DIM;
-    Simp.draw_prepared_text(font, xx text_x, xx text_y, xx text_color);
+    draw_prepared_text(font, xx text_x, xx text_y, xx text_color);
 
     return hover && mouse.left.just_pressed, hover;
 }
@@ -3535,23 +3536,23 @@ draw_tooltip_bottom_left :: (text: string, pos: Vector2) {
 draw_tooltip_left :: (text: string, pos: Vector2, above: bool) {
     padding := 4 * dpi_scale;
 
-    width := cast(float) Simp.prepare_text(get_font(.ui_very_small), text);
+    width := cast(float) prepare_text(get_font(.ui_very_small), text);
     rect := Rect.{ x = pos.x, y = pos.y };
     rect.w = width + 2 * padding;
     rect.x -= rect.w;
     rect.h = 2 * padding + get_font(.ui_very_small).character_height;
     if !above then rect.y -= rect.h;
 
-    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_3, extra_draw_info = .{is_background = true});
-    Simp.draw_prepared_text(get_font(.ui_very_small), xx (rect.x + padding), xx (rect.y + (rect.h - get_font(.ui_very_small).character_height) / 2) + 1, xx Color.UI_DEFAULT);
+    draw_rounded_rect_with_shadow(rect, Color.BACKGROUND_3);
+    draw_prepared_text(get_font(.ui_very_small), xx (rect.x + padding), xx (rect.y + (rect.h - get_font(.ui_very_small).character_height) / 2) + 1, xx Color.UI_DEFAULT);
 }
 
-draw_code :: (font: *Simp.Dynamic_Font, pen: Vector2, code_lines: [] Simp.Code_Line, tab_size: s32, selections: [] Offset_Range = .[], start_col := 0, is_colored := true) {
+draw_code :: (font: *Dynamic_Font, pen: Vector2, code_lines: [] Code_Line, tab_size: s32, selections: [] Offset_Range = .[], start_col: s32 = 0, is_colored := true) {
     // Use different code paths for colored and uncolored texts to avoid checking if color is present for each letter
     if is_colored {
-        Simp.draw_code(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = true);
+        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = true);
     } else {
-        Simp.draw_code(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = false);
+        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = false);
     }
 }
 
@@ -3566,7 +3567,7 @@ draw_rounded_quad :: inline (rect: Rect, color: Vector4, center: Vector2, size: 
     emit_quad(rect_to_render_pixels(rect), color, color, color, color, style = .rounded, center = .{center.x, screen.h - center.y}, params = .{size.x, size.y, radius, softness});
 }
 
-draw_rounded_rect :: (rect: Rect, color: Color, radius := 0.0, softness := 1.0, opacity := 1.0, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
+draw_rounded_rect :: (rect: Rect, color: Color, radius := 0.0, softness := 1.0, opacity := 1.0) {
     if !is_valid(rect) return;
 
     color_vec4 := map_color_to_vec4(color);
@@ -3590,8 +3591,7 @@ draw_rounded_rect_raw :: inline (rect: Rect, color_vec4: Vector4, radius: float,
 draw_rounded_rect_with_corners :: (rect: Rect, color: Color,
                                    tl: Corner_Rounding = .in, tr: Corner_Rounding = .in,
                                    br: Corner_Rounding = .in, bl: Corner_Rounding = .in,
-                                   radius := 0.0, softness := 1.0, alpha := 1.0,
-                                   $extra_draw_info := Simp.Extra_Draw_Info.{}) {
+                                   radius := 0.0, softness := 1.0, alpha := 1.0) {
     if radius <= 0 then radius = get_rounding_radius();
 
     center := Vector2.{ x = rect.x + rect.w / 2, y = rect.y + rect.h / 2 };
@@ -3649,7 +3649,7 @@ draw_rounded_rect_with_corners :: (rect: Rect, color: Color,
     draw_rect_with_raw_color(bottom, color_vec4);
 }
 
-draw_rounded_rect_with_shadow :: (rect: Rect, color: Color, radius := 0.0, shadow_size := 0.0, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
+draw_rounded_rect_with_shadow :: (rect: Rect, color: Color, radius := 0.0, shadow_size := 0.0) {
     if radius <= 0 then radius = get_rounding_radius();
     if shadow_size <= 0 then shadow_size = get_char_x_advance() * 2;
     shadow_rect := expand(rect, shadow_size);
@@ -3685,11 +3685,11 @@ draw_top_down_shadow :: (rect: Rect) {
     draw_rect_raw(rect, c00 = t, c10 = t, c01 = s, c11 = s);
 }
 
-draw_rect :: (rect: Rect, color: Color, opacity := 1.0, $extra_draw_info := Simp.Extra_Draw_Info.{}) {
+draw_rect :: (rect: Rect, color: Color, opacity := 1.0, $fade_out_on_right := false) {
     color_vec4 := map_color_to_vec4(color);
     color_vec4.w *= opacity;
 
-    if extra_draw_info.is_translucent_on_the_right {
+    #if fade_out_on_right {
         trans := color_vec4;
         trans.w = 0;
         emit_quad(rect_to_render_pixels(rect), color_vec4, trans, color_vec4, trans);
@@ -3900,8 +3900,8 @@ draw_scrollbar :: (main_rect: Rect, content_height: float, scroll: s32, scroll_t
     return scroll_target;
 }
 
-draw_button :: (font: *Simp.Dynamic_Font, label: string, color: Color, text_color: Color, parent_id: Ui_Id, row_rect: Rect, align: Button_Alignment = .right, padding_v: float, padding_h: float, shadow_size := 0.0, button_id := Ui_Id.none, outline := false, outline_color := Color.UI_DEFAULT, outline_background_color := Color.BACKGROUND_0, loc := #caller_location) -> pressed: bool, width: float {
-    label_width := cast(float) Simp.prepare_text(font, label);
+draw_button :: (font: *Dynamic_Font, label: string, color: Color, text_color: Color, parent_id: Ui_Id, row_rect: Rect, align: Button_Alignment = .right, padding_v: float, padding_h: float, shadow_size := 0.0, button_id := Ui_Id.none, outline := false, outline_color := Color.UI_DEFAULT, outline_background_color := Color.BACKGROUND_0, loc := #caller_location) -> pressed: bool, width: float {
+    label_width := cast(float) prepare_text(font, label);
 
     button := row_rect;
     button.w = label_width + 2 * padding_h;
@@ -3929,7 +3929,7 @@ draw_button :: (font: *Simp.Dynamic_Font, label: string, color: Color, text_colo
     draw_rounded_rect_with_raw_color(button, rect_color);
 
     pen := Vector2.{ x = button.x + padding_h, y = button.y + (button.h - font.character_height) / 2 + 3 * dpi_scale };
-    Simp.draw_prepared_text(font, xx pen.x, xx pen.y, xx text_color);
+    draw_prepared_text(font, xx pen.x, xx pen.y, xx text_color);
 
     return draw_handles_input && ui.active_last_frame == button_ui_id && mouse_pointer_is_within(button) && mouse.left.just_released, button.w;
 }

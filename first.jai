@@ -235,12 +235,13 @@ build_shaders :: () -> bool {
         entry:   string;
     }
 
-    SHAPES :: "src/shaders/editor_shapes.hlsl";
+    MAIN :: "src/shaders/main.hlsl";
     SHADERS :: Shader.[
-        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.vs.dxil",       "vs_6_0", "vs_main"},
-        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.solid.dxil",    "ps_6_0", "ps_solid"},
-        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.rounded.dxil",  "ps_6_0", "ps_rounded"},
-        .{SHAPES, "src/shaders/compiled/windows/editor_shapes.gradient.dxil", "ps_6_0", "ps_gradient"},
+        .{MAIN, "src/shaders/compiled/windows/main.vs.dxil",       "vs_6_0", "vs_main"},
+        .{MAIN, "src/shaders/compiled/windows/main.solid.dxil",    "ps_6_0", "ps_solid"},
+        .{MAIN, "src/shaders/compiled/windows/main.text.dxil",     "ps_6_0", "ps_text"},
+        .{MAIN, "src/shaders/compiled/windows/main.rounded.dxil",  "ps_6_0", "ps_rounded"},
+        .{MAIN, "src/shaders/compiled/windows/main.gradient.dxil", "ps_6_0", "ps_gradient"},
     ];
 
     for shader : SHADERS {

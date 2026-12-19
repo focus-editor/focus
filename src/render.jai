@@ -2,24 +2,40 @@ Quad_Style :: enum {
     solid    :: 0;
     rounded  :: 1;
     gradient :: 2;
+    text     :: 3;
 }
 
 init_renderer :: (window: *SDL_Window) {
-    vertices.allocator = focus_allocator;
-    batches.allocator  = focus_allocator;
+    vertices.allocator   = focus_allocator;
+    batches.allocator    = focus_allocator;
+    text_pages.allocator = focus_allocator;
 
     device = SDL_CreateGPUDevice(SHADER_FORMAT, DEBUG, DRIVER_NAME);
     if !device then panic_messagebox("SDL_CreateGPUDevice (%) failed: %", DRIVER_NAME, SDL_GetErrorString());
 
     check_sdl(SDL_ClaimWindowForGPUDevice(device, window), "SDL_ClaimWindowForGPUDevice");
+    check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
+    check_sdl(SDL_SetGPUAllowedFramesInFlight(device, 1), "SDL_SetGPUAllowedFramesInFlight");
 
     format := SDL_GetGPUSwapchainTextureFormat(device, window);
-    vertex_shader := create_shader(VS_CODE, "vs_main", .VERTEX, uniform_count = 1);
+    vertex_shader := create_shader(MAIN_VS_CODE, "vs_main", .VERTEX, uniform_count = 1);
     defer SDL_ReleaseGPUShader(device, vertex_shader);
 
-    pipelines[xx Quad_Style.solid]    = create_pipeline(vertex_shader, PS_CODE_SOLID,    "ps_solid",    format);
-    pipelines[xx Quad_Style.rounded]  = create_pipeline(vertex_shader, PS_CODE_ROUNDED,  "ps_rounded",  format);
-    pipelines[xx Quad_Style.gradient] = create_pipeline(vertex_shader, PS_CODE_GRADIENT, "ps_gradient", format);
+    pipelines[xx Quad_Style.solid]    = create_pipeline(vertex_shader, MAIN_PS_CODE_SOLID,    "ps_solid",    format);
+    pipelines[xx Quad_Style.rounded]  = create_pipeline(vertex_shader, MAIN_PS_CODE_ROUNDED,  "ps_rounded",  format);
+    pipelines[xx Quad_Style.gradient] = create_pipeline(vertex_shader, MAIN_PS_CODE_GRADIENT, "ps_gradient", format);
+    pipelines[xx Quad_Style.text]     = create_pipeline(vertex_shader, MAIN_PS_CODE_TEXT,     "ps_text",     format, sampler_count = 1);
+
+    sampler_info := SDL_GPUSamplerCreateInfo.{
+        min_filter      = .NEAREST,
+        mag_filter      = .NEAREST,
+        mipmap_mode     = .NEAREST,
+        address_mode_u  = .CLAMP_TO_EDGE,
+        address_mode_v  = .CLAMP_TO_EDGE,
+        address_mode_w  = .CLAMP_TO_EDGE,
+    };
+    text_sampler = SDL_CreateGPUSampler(device, *sampler_info);
+    check_sdl(text_sampler != null, "SDL_CreateGPUSampler (text)");
 }
 
 deinit_renderer :: (window: *SDL_Window) {
@@ -28,6 +44,14 @@ deinit_renderer :: (window: *SDL_Window) {
     if vertex_buffer   then SDL_ReleaseGPUBuffer(device, vertex_buffer);
     if transfer_buffer then SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
     for pipelines  SDL_ReleaseGPUGraphicsPipeline(device, it);
+
+    SDL_ReleaseGPUSampler(device, text_sampler);
+    if text_transfer_buffer then SDL_ReleaseGPUTransferBuffer(device, text_transfer_buffer);
+    for page : text_pages {
+        if page.texture then SDL_ReleaseGPUTexture(device, page.texture);
+        free(page,, focus_allocator);
+    }
+    array_free(text_pages);
 
     SDL_ReleaseWindowFromGPUDevice(device, window);
     SDL_DestroyGPUDevice(device);
@@ -50,7 +74,7 @@ render_reset_scissor :: () {
     scissor = .{ 0, 0, S32_MAX, S32_MAX };
 }
 
-emit_quad :: (rect: Rect, tl: Vector4, tr: Vector4, bl: Vector4, br: Vector4, $style: Quad_Style = .solid, center: Vector2 = .{}, params: Vector4 = .{}) {
+emit_quad :: (rect: Rect, tl: Vector4, tr: Vector4, bl: Vector4, br: Vector4, $style: Quad_Style = .solid, center: Vector2 = .{}, params: Vector4 = .{}, page: *Text_Atlas_Page = null, uv: Vector4 = .{}) {
     if rect.w <= 0 || rect.h <= 0 || scissor.w <= 0 || scissor.h <= 0 return;
 
     x0 := rect.x;
@@ -68,6 +92,12 @@ emit_quad :: (rect: Rect, tl: Vector4, tr: Vector4, bl: Vector4, br: Vector4, $s
         top_right.local    = top_right.position    - center;
         bottom_left.local  = bottom_left.position  - center;
         bottom_right.local = bottom_right.position - center;
+    } else #if style == .text {
+        assert(page != null);
+        top_left.local      = .{uv.x, uv.y};
+        top_right.local     = .{uv.z, uv.y};
+        bottom_left.local   = .{uv.x, uv.w};
+        bottom_right.local  = .{uv.z, uv.w};
     }
 
     first_vertex := vertices.count;
@@ -82,14 +112,13 @@ emit_quad :: (rect: Rect, tl: Vector4, tr: Vector4, bl: Vector4, br: Vector4, $s
     if batches.count {
         last := batches.data + batches.count - 1;
         clip := last.clip;
-        if last.style == style && clip.x == scissor.x && clip.y == scissor.y &&
-                                  clip.w == scissor.w && clip.h == scissor.h {
+        if last.style == style && last.page == page && clip.x == scissor.x && clip.y == scissor.y && clip.w == scissor.w && clip.h == scissor.h {
             last.vertex_count += 6;
             return;
         }
     }
 
-    array_add(*batches, Draw_Batch.{style, scissor, xx first_vertex, 6});
+    array_add(*batches, Draw_Batch.{style, scissor, xx first_vertex, 6, page});
 }
 
 present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: bool) -> bool {
@@ -110,6 +139,7 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
 
     if vertices.count {
         upload_vertices(cmd);
+        upload_text_pages(cmd);
 
         pixel_to_clip := Vector4.{2.0 / cast(float) width, -2.0 / cast(float) height, 0, 0};
         SDL_PushGPUVertexUniformData(cmd, 0, *pixel_to_clip, size_of(Vector4));
@@ -131,6 +161,7 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
         w := cast(s64) width;
         h := cast(s64) height;
         bound_pipeline: *SDL_GPUGraphicsPipeline;
+        bound_page: *Text_Atlas_Page;
 
         for batch : batches {
             clip := batch.clip;
@@ -144,6 +175,13 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
             if pipeline != bound_pipeline {
                 SDL_BindGPUGraphicsPipeline(pass, pipeline);
                 bound_pipeline = pipeline;
+                bound_page = null;
+            }
+
+            if batch.page && batch.page != bound_page {
+                text_binding := SDL_GPUTextureSamplerBinding.{ texture = batch.page.texture, sampler = text_sampler };
+                SDL_BindGPUFragmentSamplers(pass, 0, *text_binding, 1);
+                bound_page = batch.page;
             }
 
             scissor := SDL_Rect.{xx x0, xx y0, xx (x1 - x0), xx (y1 - y0)};
@@ -155,6 +193,54 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
     SDL_EndGPURenderPass(pass);
     check_sdl(SDL_SubmitGPUCommandBuffer(cmd), "SDL_SubmitGPUCommandBuffer");
     return true;
+}
+
+TEXT_ATLAS_WIDTH    :: 2048;
+TEXT_ATLAS_HEIGHT   :: 2048;
+
+Text_Atlas_Page :: struct {
+    pixels: [TEXT_ATLAS_WIDTH * TEXT_ATLAS_HEIGHT] u8;
+    texture: *SDL_GPUTexture;
+
+    next_x, next_y: s32;
+    row_height: s32;
+    dirty: bool;
+}
+
+store_glyph_mask :: (pixels: *u8, width: s32, height: s32, pitch: s32) -> *Text_Atlas_Page, s32, s32 {
+    if width <= 0 || height <= 0 || width > TEXT_ATLAS_WIDTH || height > TEXT_ATLAS_HEIGHT return null, 0, 0;
+
+    page: *Text_Atlas_Page;
+    if text_pages.count {
+        page = text_pages[text_pages.count - 1];
+        if page.next_x + width > TEXT_ATLAS_WIDTH {
+            page.next_x = 0;
+            page.next_y += page.row_height;
+            page.row_height = 0;
+        }
+    }
+
+    if !page || page.next_y + height > TEXT_ATLAS_HEIGHT {
+        page = New(Text_Atlas_Page,, focus_allocator);
+        array_add(*text_pages, page);
+    }
+
+    x := page.next_x;
+    y := page.next_y;
+    src := pixels;
+    if pitch < 0 then src -= (height - 1) * pitch;
+
+    dst := page.pixels.data + y * TEXT_ATLAS_WIDTH + x;
+    for 0 .. height - 1 {
+        focus_memcpy(dst, src, width);
+        dst += TEXT_ATLAS_WIDTH;
+        src += pitch;
+    }
+
+    page.next_x += width;
+    page.row_height = max(page.row_height, height);
+    page.dirty = true;
+    return page, x, y;
 }
 
 #scope_file
@@ -175,22 +261,30 @@ Draw_Batch :: struct {
     clip:         SDL_Rect;
     first_vertex: u32;
     vertex_count: u32;
+    page:         *Text_Atlas_Page;
 }
 
 device:          *SDL_GPUDevice;
 vertex_buffer:   *SDL_GPUBuffer;
 transfer_buffer: *SDL_GPUTransferBuffer;
 buffer_capacity: u32;
-pipelines:       [3] *SDL_GPUGraphicsPipeline;
+
+NUM_PIPELINES :: #run enum_highest_value(Quad_Style) + 1;
+pipelines:       [NUM_PIPELINES] *SDL_GPUGraphicsPipeline;
+
+text_sampler:           *SDL_GPUSampler;
+text_transfer_buffer:   *SDL_GPUTransferBuffer;
+text_pages:             [..] *Text_Atlas_Page;
 
 vertices:  [..] Vertex;
 batches:   [..] Draw_Batch;
 scissor: SDL_Rect;
 
-VS_CODE          :: #run read_shader("editor_shapes.vs.dxil");
-PS_CODE_SOLID    :: #run read_shader("editor_shapes.solid.dxil");
-PS_CODE_ROUNDED  :: #run read_shader("editor_shapes.rounded.dxil");
-PS_CODE_GRADIENT :: #run read_shader("editor_shapes.gradient.dxil");
+MAIN_VS_CODE          :: #run read_shader("main.vs.dxil");
+MAIN_PS_CODE_SOLID    :: #run read_shader("main.solid.dxil");
+MAIN_PS_CODE_ROUNDED  :: #run read_shader("main.rounded.dxil");
+MAIN_PS_CODE_GRADIENT :: #run read_shader("main.gradient.dxil");
+MAIN_PS_CODE_TEXT     :: #run read_shader("main.text.dxil");
 
 read_shader :: (name: string) -> string {
     #if OS == .WINDOWS {
@@ -205,13 +299,14 @@ read_shader :: (name: string) -> string {
     return data;
 }
 
-create_shader :: (code: string, entry: string, stage: SDL_GPUShaderStage, uniform_count: u32 = 0) -> *SDL_GPUShader {
+create_shader :: (code: string, entry: string, stage: SDL_GPUShaderStage, uniform_count: u32 = 0, sampler_count: u32 = 0) -> *SDL_GPUShader {
     info := SDL_GPUShaderCreateInfo.{
         code_size = xx code.count,
         code = code.data,
         entrypoint = temp_c_string(entry),
         format = SHADER_FORMAT,
         stage = stage,
+        num_samplers = sampler_count,
         num_uniform_buffers = uniform_count,
     };
     shader := SDL_CreateGPUShader(device, *info);
@@ -221,8 +316,8 @@ create_shader :: (code: string, entry: string, stage: SDL_GPUShaderStage, unifor
     return shader;
 }
 
-create_pipeline :: (vertex: *SDL_GPUShader, code: string, entry: string, format: SDL_GPUTextureFormat) -> *SDL_GPUGraphicsPipeline {
-    fragment := create_shader(code, entry, .FRAGMENT);
+create_pipeline :: (vertex: *SDL_GPUShader, code: string, entry: string, format: SDL_GPUTextureFormat, sampler_count: u32 = 0) -> *SDL_GPUGraphicsPipeline {
+    fragment := create_shader(code, entry, .FRAGMENT, sampler_count = sampler_count);
     defer SDL_ReleaseGPUShader(device, fragment);
 
     buffer := SDL_GPUVertexBufferDescription.{slot = 0, pitch = size_of(Vertex), input_rate = .VERTEX};
@@ -283,6 +378,66 @@ upload_vertices :: (cmd: *SDL_GPUCommandBuffer) {
     dest := SDL_GPUBufferRegion.{buffer = vertex_buffer, size = xx bytes};
     SDL_UploadToGPUBuffer(pass, *source, *dest, true);
     SDL_EndGPUCopyPass(pass);
+}
+
+upload_text_pages :: (cmd: *SDL_GPUCommandBuffer) {
+    pass: *SDL_GPUCopyPass;
+
+    for batch : batches {
+        page := batch.page;
+        if !page || !page.dirty continue;
+
+        if !page.texture {
+            info := SDL_GPUTextureCreateInfo.{
+                type                    = ._2D,
+                format                  = .R8_UNORM,
+                usage                   = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                width                   = TEXT_ATLAS_WIDTH,
+                height                  = TEXT_ATLAS_HEIGHT,
+                layer_count_or_depth    = 1,
+                num_levels              = 1,
+                sample_count            = ._1,
+            };
+            page.texture = SDL_CreateGPUTexture(device, *info);
+            check_sdl(page.texture != null, "SDL_CreateGPUTexture (text atlas)");
+        }
+
+        if !text_transfer_buffer {
+            info := SDL_GPUTransferBufferCreateInfo.{
+                usage = .UPLOAD,
+                size  = TEXT_ATLAS_WIDTH * TEXT_ATLAS_HEIGHT,
+            };
+            text_transfer_buffer = SDL_CreateGPUTransferBuffer(device, *info);
+            check_sdl(text_transfer_buffer != null, "SDL_CreateGPUTransferBuffer (text atlas)");
+        }
+
+        mapped := SDL_MapGPUTransferBuffer(device, text_transfer_buffer, true);
+        check_sdl(mapped != null, "SDL_MapGPUTransferBuffer (text atlas)");
+        focus_memcpy(mapped, page.pixels.data, TEXT_ATLAS_WIDTH * TEXT_ATLAS_HEIGHT);
+        SDL_UnmapGPUTransferBuffer(device, text_transfer_buffer);
+
+        if !pass {
+            pass = SDL_BeginGPUCopyPass(cmd);
+            check_sdl(pass != null, "SDL_BeginGPUCopyPass (text atlas)");
+        }
+
+        src := SDL_GPUTextureTransferInfo.{
+            transfer_buffer = text_transfer_buffer,
+            pixels_per_row  = TEXT_ATLAS_WIDTH,
+            rows_per_layer  = TEXT_ATLAS_HEIGHT,
+        };
+        dst := SDL_GPUTextureRegion.{
+            texture = page.texture,
+            w       = TEXT_ATLAS_WIDTH,
+            h       = TEXT_ATLAS_HEIGHT,
+            d       = 1,
+        };
+
+        SDL_UploadToGPUTexture(pass, *src, *dst, true);
+        page.dirty = false;
+    }
+
+    if pass then SDL_EndGPUCopyPass(pass);
 }
 
 reserve_vertex_buffers :: (bytes: u32) {
