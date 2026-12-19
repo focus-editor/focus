@@ -3550,9 +3550,9 @@ draw_tooltip_left :: (text: string, pos: Vector2, above: bool) {
 draw_code :: (font: *Dynamic_Font, pen: Vector2, code_lines: [] Code_Line, tab_size: s32, selections: [] Offset_Range = .[], start_col: s32 = 0, is_colored := true) {
     // Use different code paths for colored and uncolored texts to avoid checking if color is present for each letter
     if is_colored {
-        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = true);
+        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, selections, tab_size, start_col, is_colored = true);
     } else {
-        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, xx,force selections, tab_size, start_col, is_colored = false);
+        draw_code_lines(font, xx pen.x, xx pen.y, get_char_x_advance(), get_line_height(), code_lines, selections, tab_size, start_col, is_colored = false);
     }
 }
 

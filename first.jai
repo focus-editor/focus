@@ -237,11 +237,13 @@ build_shaders :: () -> bool {
 
     MAIN :: "src/shaders/main.hlsl";
     SHADERS :: Shader.[
-        .{MAIN, "src/shaders/compiled/windows/main.vs.dxil",       "vs_6_0", "vs_main"},
-        .{MAIN, "src/shaders/compiled/windows/main.solid.dxil",    "ps_6_0", "ps_solid"},
-        .{MAIN, "src/shaders/compiled/windows/main.text.dxil",     "ps_6_0", "ps_text"},
-        .{MAIN, "src/shaders/compiled/windows/main.rounded.dxil",  "ps_6_0", "ps_rounded"},
-        .{MAIN, "src/shaders/compiled/windows/main.gradient.dxil", "ps_6_0", "ps_gradient"},
+        .{MAIN, "src/shaders/compiled/windows/main.vs.dxil",         "vs_6_0", "vs_main"},
+        .{MAIN, "src/shaders/compiled/windows/main.solid.dxil",      "ps_6_0", "ps_solid"},
+        .{MAIN, "src/shaders/compiled/windows/main.text.dxil",       "ps_6_0", "ps_text"},
+        .{MAIN, "src/shaders/compiled/windows/main.text_lcd_r.dxil", "ps_6_0", "ps_text_lcd_r"},
+        .{MAIN, "src/shaders/compiled/windows/main.text_lcd_b.dxil", "ps_6_0", "ps_text_lcd_b"},
+        .{MAIN, "src/shaders/compiled/windows/main.rounded.dxil",    "ps_6_0", "ps_rounded"},
+        .{MAIN, "src/shaders/compiled/windows/main.gradient.dxil",   "ps_6_0", "ps_gradient"},
     ];
 
     for shader : SHADERS {

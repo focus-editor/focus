@@ -1,6 +1,6 @@
-get_font_at_size :: (name: string, font_data: string, pixel_height: int, hinting := true) -> *Dynamic_Font {
+get_font_at_size :: (name: string, font_data: string, pixel_height: int, hinting := true, anti_aliasing := Font_Anti_Aliasing.lcd) -> *Dynamic_Font {
     for font : font_faces {
-        if font.name == name && font.character_height == pixel_height && font.hinting == hinting return font;
+        if font.name == name && font.character_height == pixel_height && font.hinting == hinting && font.anti_aliasing == anti_aliasing return font;
     }
 
     if !font_data || font_data.count > S32_MAX return null;
@@ -22,6 +22,7 @@ get_font_at_size :: (name: string, font_data: string, pixel_height: int, hinting
     font.name = copy_string(name);
     font.face = face;
     font.hinting = hinting;
+    font.anti_aliasing = anti_aliasing;
     font.has_kerning = FT_HAS_KERNING(face);
     font.character_height = pixel_height;
     font.glyphs.allocator = focus_allocator;
@@ -162,6 +163,7 @@ Dynamic_Font :: struct {
     name: string;
     face: FT_Face;
     hinting: bool;
+    anti_aliasing: Font_Anti_Aliasing;
     has_kerning: bool;
     missing_glyph: u32;
 
@@ -193,6 +195,7 @@ Glyph :: struct {
     bearing_x: s32;
     ascent:    s32;
     advance:   int;
+    lcd:       bool;
 }
 
 Positioned_Glyph :: struct {
@@ -253,13 +256,17 @@ find_glyph :: (font: *Dynamic_Font, codepoint: u32) -> Glyph {
         glyph.advance = slot.advance.x >> 6;
         glyph.ascent = xx (slot.metrics.horiBearingY >> 6);
 
-        render_error := FT_Render_Glyph(slot, .NORMAL);
+        lcd := font.anti_aliasing == .lcd;
+        render_mode := ifx lcd then FT_Render_Mode.LCD else .NORMAL;
+        pixel_mode  := ifx lcd then FT_Pixel_Mode.LCD  else .GRAY;
+        render_error := FT_Render_Glyph(slot, render_mode);
         if !render_error {
             bitmap := slot.bitmap;
-            if bitmap.width && bitmap.rows && bitmap.pixel_mode == cast(u8) FT_Pixel_Mode.GRAY {
+            if bitmap.width && bitmap.rows && bitmap.pixel_mode == cast(u8) pixel_mode {
                 glyph.bearing_x = slot.bitmap_left;
                 glyph.width  = xx bitmap.width;
                 glyph.height = xx bitmap.rows;
+                glyph.lcd    = lcd;
                 glyph.page, glyph.atlas_x, glyph.atlas_y = store_glyph_mask(bitmap.buffer, glyph.width, glyph.height, bitmap.pitch);
             }
         }
@@ -272,10 +279,16 @@ find_glyph :: (font: *Dynamic_Font, codepoint: u32) -> Glyph {
 emit_glyph :: inline (glyph: Glyph, x: float, baseline: float, color: Vector4) {
     if !glyph.page return;
 
+    width := glyph.width;
+    if glyph.lcd {
+        assert(width % 3 == 0);
+        width /= 3;
+    }
+
     rect := Rect.{
         x = x + cast(float) glyph.bearing_x,
         y = baseline + cast(float) (glyph.ascent - glyph.height),
-        w = xx glyph.width,
+        w = xx width,
         h = xx glyph.height,
     };
 
@@ -286,7 +299,7 @@ emit_glyph :: inline (glyph: Glyph, x: float, baseline: float, color: Vector4) {
         cast(float) (glyph.atlas_y + glyph.height) / TEXT_ATLAS_HEIGHT,
     };
 
-    emit_quad(rect_to_render_pixels(rect), color, color, color, color, style = .text, page = glyph.page, uv = uv);
+    emit_quad(rect_to_render_pixels(rect), color, color, color, color, style = .text, page = glyph.page, uv = uv, lcd = glyph.lcd);
 }
 
 is_selected_byte :: inline (offset: int, selections: [] Offset_Range) -> bool {
