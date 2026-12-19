@@ -35,6 +35,7 @@ build :: () {
 
     optimized := false;
     windows7  := false;
+    package_format: string;
     set_optimization(*options, .DEBUG);
     options.arithmetic_overflow_check = .FATAL;
     build_dir := "build_debug";
@@ -63,9 +64,21 @@ build :: () {
           case "windows7";
             windows7 = true;
             options.output_executable_name = "focus_windows7";
+          case "package=deb"; #through;
+          case "package=rpm";
+            if package_format {
+                compiler_report("Specify only one package format\n");
+                exit(1);
+            }
+            package_format = ifx arg == "package=deb" then "deb" else "rpm";
           case;
-            compiler_report(tprint("Command-line argument #%, '%', is invalid. Valid options are: 'debug', 'release'.\n", it_index+1, arg));
+            compiler_report(tprint("Invalid build argument #%, '%'. Expected debug, release, no_output, package=deb, package=rpm.\n", it_index+1, arg));
         }
+    }
+
+    if package_format && (OS != .LINUX || !optimized || options.output_type == .NO_OUTPUT) {
+        compiler_report("Packaging requires a Linux release build with executable output.\n");
+        exit(1);
     }
 
     if options.output_type != .NO_OUTPUT {
@@ -222,6 +235,16 @@ build :: () {
 
         #import "MacOS_Bundler";
         #import "File";
+    } else #if OS == .LINUX {
+        if !package_format return;
+
+        script := tprint("%/packaging/build-%.sh", #filepath, package_format);
+        binary := tprint("%/%/%", #filepath, build_dir, options.output_executable_name);
+        result := run_command("sh", script, binary, VERSION);
+        if result.type != .EXITED || result.exit_code != 0 {
+            compiler_report(tprint("% packaging failed. See the packaging script output above.\n", package_format));
+            exit(1);
+        }
     }
 }
 
@@ -230,43 +253,55 @@ build_shaders :: () -> bool {
 
     Shader :: struct {
         source:  string;
-        output:  string;
+        name:    string;
         profile: string;
         entry:   string;
     }
 
     MAIN :: "src/shaders/main.hlsl";
+    #if OS == .WINDOWS {
+        SHADER_DIR :: "src/shaders/compiled/windows";
+        SHADER_EXT :: "dxil";
+    } else #if OS == .LINUX {
+        SHADER_DIR :: "src/shaders/compiled/linux";
+        SHADER_EXT :: "spv";
+    }
     SHADERS :: Shader.[
-        .{MAIN, "src/shaders/compiled/windows/main.vs.dxil",         "vs_6_0", "vs_main"},
-        .{MAIN, "src/shaders/compiled/windows/main.solid.dxil",      "ps_6_0", "ps_solid"},
-        .{MAIN, "src/shaders/compiled/windows/main.text.dxil",       "ps_6_0", "ps_text"},
-        .{MAIN, "src/shaders/compiled/windows/main.text_lcd_r.dxil", "ps_6_0", "ps_text_lcd_r"},
-        .{MAIN, "src/shaders/compiled/windows/main.text_lcd_b.dxil", "ps_6_0", "ps_text_lcd_b"},
-        .{MAIN, "src/shaders/compiled/windows/main.rounded.dxil",    "ps_6_0", "ps_rounded"},
-        .{MAIN, "src/shaders/compiled/windows/main.gradient.dxil",   "ps_6_0", "ps_gradient"},
+        .{MAIN, "main.vs",         "vs_6_0", "vs_main"},
+        .{MAIN, "main.solid",      "ps_6_0", "ps_solid"},
+        .{MAIN, "main.text",       "ps_6_0", "ps_text"},
+        .{MAIN, "main.text_lcd_r", "ps_6_0", "ps_text_lcd_r"},
+        .{MAIN, "main.text_lcd_b", "ps_6_0", "ps_text_lcd_b"},
+        .{MAIN, "main.rounded",    "ps_6_0", "ps_rounded"},
+        .{MAIN, "main.gradient",   "ps_6_0", "ps_gradient"},
     ];
 
     for shader : SHADERS {
+        output := tprint("%/%.%", SHADER_DIR, shader.name, SHADER_EXT);
         source_time, source_exists := File_Utilities.file_modtime(shader.source);
         if !source_exists {
             compiler_report(tprint("Could not read shader modification time: '%'.", shader.source));
             return false;
         }
 
-        output_time, output_size, output_exists := File_Utilities.file_modtime_and_size(shader.output);
+        output_time, output_size, output_exists := File_Utilities.file_modtime_and_size(output);
         if output_exists && output_size > 0 && output_time >= source_time continue;
 
-        output_dir := path_strip_filename(shader.output);
+        output_dir := path_strip_filename(output);
         if output_dir && !make_directory_if_it_does_not_exist(output_dir, recursive = true) {
             compiler_report(tprint("Could not create shader output directory '%'.", output_dir));
             return false;
         }
 
-        temp_output := tprint("%.tmp", shader.output);
+        temp_output := tprint("%.tmp", output);
         defer file_delete(temp_output);
 
-        print("Compiling shader %\n", shader.output);
-        result := run_command("dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
+        print("Compiling shader %\n", output);
+        #if OS == .LINUX {
+            result := run_command("dxc", "-spirv", "-DFOCUS_SPIRV=1", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
+        } else {
+            result := run_command("dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
+        }
         if result.type == .FAILED_TO_LAUNCH {
             compiler_report("Could not launch dxc. Make sure it is on PATH.");
             return false;
@@ -276,8 +311,8 @@ build_shaders :: () -> bool {
             return false;
         }
 
-        if !File_Utilities.atomic_file_replace_or_just_rename_if_destination_file_does_not_exist(temp_output, shader.output) {
-            compiler_report(tprint("Could not install compiled shader '%'.", shader.output));
+        if !File_Utilities.atomic_file_replace_or_just_rename_if_destination_file_does_not_exist(temp_output, output) {
+            compiler_report(tprint("Could not install compiled shader '%'.", output));
             return false;
         }
     }

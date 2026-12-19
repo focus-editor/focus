@@ -29,7 +29,14 @@ float4 ps_solid(Pixel p) : SV_Target0 {
     return p.color;
 }
 
+#ifdef FOCUS_SPIRV
+[[vk::combinedImageSampler]][[vk::binding(0, 2)]]
+#endif
 Texture2D<float> text_atlas : register(t0, space2);
+
+#ifdef FOCUS_SPIRV
+[[vk::combinedImageSampler]][[vk::binding(0, 2)]]
+#endif
 SamplerState text_sampler : register(s0, space2);
 
 float4 ps_text(Pixel p) : SV_Target0 {

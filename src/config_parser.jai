@@ -813,14 +813,7 @@ parse_linux :: (using p: *Config_Parser) -> bool, string {
 
     if name == {
         case "scaling_factor";
-            val, ok, expected := read_value(value, float);
-            if !ok return true, bad_value(p, name, value, expected);
-            lower := ifx DEBUG then 0.5 else 1.0;
-            if val != 0.0 && (val < lower || val > 5.0) {
-                highlight(p, value, .error);
-                return true, tprint("Couldn't parse '%' - value out of the expected range ([% ... 5.0])", lower, name);
-            }
-            result.config.linux.scaling_factor = val;
+            return true, "'scaling_factor' has been removed and is ignored. Focus now uses the display scale reported by SDL.";
         case "explorer_command";        result.config.linux.explorer_command = value;
         case "explorer_reveal_command"; result.config.linux.explorer_reveal_command = value;
         case;

@@ -165,17 +165,24 @@
 
 #if OS == .LINUX {
     #scope_file
-    LD :: #import "Linux_Display";
-    #assert(LD.JAI_STDLIB_INTEROP);
+
+    #import "Basic";
+    #import "String";
+    #import "SDL3";
 
     #scope_export
 
     os_clipboard_get_text :: () -> string {
-        return LD.clipboard_get_text();
+        text := SDL_GetClipboardText();
+        if !text return "";
+        defer SDL_free(text);
+        return copy_string(to_string(text));
     }
 
     os_clipboard_set_text :: (text: string) {
-        LD.clipboard_set_text(text);
+        if !SDL_SetClipboardText(temp_c_string(text)) {
+            log_error("SDL_SetClipboardText failed: %", SDL_GetErrorString());
+        }
     }
 
     os_clipboard_set_bitmap :: (width: s32, height: s32, rgb: *u8) {

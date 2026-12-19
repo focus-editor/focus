@@ -1,5 +1,4 @@
 platform_apply_config :: () {
-    LD.set_fixed_scaling(context.config.linux.scaling_factor);
 }
 
 platform_setup :: inline () {
@@ -8,6 +7,10 @@ platform_setup :: inline () {
     ver_id     :: #run sprint("%-%", app_id, app_ver_id);
     ver_id_key :: #run sprint("X-Focus-Ver-Id=%", ver_id);
 
+    if !SDL_SetAppMetadata("Focus", temp_c_string(VERSION), app_id) {
+        log_error("SDL_SetAppMetadata: %", SDL_GetErrorString());
+    }
+
     data_dir := platform_data_dir();
     defer free(data_dir);
 
@@ -15,10 +18,12 @@ platform_setup :: inline () {
 
     icon_path := sprint("%/%.png", data_dir, ver_id);
     defer free(icon_path);
-    if !file_exists(icon_path) write_entire_file(icon_path, icon_data.png_data);
+    if !file_exists(icon_path) write_entire_file(icon_path, icon_png);
 
     // The name of the desktop entry file must match the app id
-    desktop_entry_path := sprint("%/applications/%.desktop", XDG.get_path(.DATA_HOME), app_id);
+    desktop_dir := tprint("%/applications", XDG.get_path(.DATA_HOME));
+    make_directory_if_it_does_not_exist(desktop_dir, recursive = true);
+    desktop_entry_path := sprint("%/%.desktop", desktop_dir, app_id);
     defer free(desktop_entry_path);
 
     needs_new_desktop_entry := false;
@@ -52,7 +57,7 @@ Name=Focus editor (application icon entry)
 Terminal=false
 NoDisplay=true
 DBusActivatable=false
-Exec=focus-linux
+Exec=focus
 Icon=%
 StartupWMClass=%
 %
@@ -62,54 +67,7 @@ DONE;
         free(desktop_entry_data);
     }
 
-    backend := LD.BACKEND_CHOICE.PREFER_BEST_USER_EXPERIENCE;
-    cstr := getenv("FOCUS_LD_BACKEND");
-    backend_s := ifx cstr then to_string(cstr) else "";
-    if equal_nocase(backend_s, "prefer-wayland") then backend = .PREFER_WAYLAND;
-    if equal_nocase(backend_s, "prefer-x11") then backend = .PREFER_X11;
-    if equal_nocase(backend_s, "wayland") then backend = .FORCE_WAYLAND;
-    if equal_nocase(backend_s, "x11") then backend = .FORCE_X11;
-    if equal_nocase(backend_s, "xcb") then backend = .FORCE_XCB;
-
-    gl_backend := LD.GL_BACKEND_CHOICE.AUTOSELECT;
-    cstr = getenv("FOCUS_LD_GL_BACKEND");
-    backend_s = ifx cstr then to_string(cstr) else "";
-    if equal_nocase(backend_s, "glx") then gl_backend = .GLX;
-    if equal_nocase(backend_s, "egl") then gl_backend = .EGL;
-
-    flags : LD.Init_Flags = 0;
-    cstr = getenv("FOCUS_LD_FLAGS");
-    flags_s := ifx cstr then to_lower_copy(to_string(cstr),, allocator = temp) else "";
-    flags_a := split(flags_s, ",",, allocator = temp);
-    for flag : flags_a {
-        if flag == {
-            case "xcb-pure"; flags |= .XCB_Pure;
-            case "xcb-core-events"; flags |= .XCB_Force_Core_Events;
-        }
-    }
-
-    LD.init_with_stdlib_interop(
-        desired_backend=backend,
-        desired_gl_backend=gl_backend,
-        flags=flags,
-        app_id=app_id);
-
     signal(SIGPIPE, SIG_IGN);
-
-    active_backend := LD.active_backend();
-    assert(active_backend != .UNINITIALIZED);
-
-    cursor_timer = LD.timer_create();
-    refresh_timer = LD.timer_create();
-    xdg_reap_timer = LD.timer_create(cb = (tid: LD.Timer, data: *void) {
-        XDG.reap_child_processes();
-    });
-    LD.timer_start(xdg_reap_timer, 500, 500);
-
-    system_info.ld_backend_choice = backend;
-    system_info.ld_backend = LD.active_backend();
-    system_info.ld_gl_backend_choice = gl_backend;
-    system_info.ld_gl_backend = LD.active_gl_backend();
 }
 
 platform_data_dir :: () -> string {
@@ -132,79 +90,29 @@ platform_config_dir :: () -> string {
     return config_dir;
 }
 
-platform_get_centered_window_dimensions :: (open_on_biggest: bool) -> s32, s32, s32, s32 {
-    return 0, 0, 1920, 1080;
-}
+platform_set_window_icon :: (window: *SDL_Window) {
+    width, height, channels: s32;
+    pixels := stbi_load_from_memory(icon_png.data, xx icon_png.count, *width, *height, *channels, 4);
+    if !pixels {
+        log_error("Could not decode the Linux window icon.");
+        return;
+    }
+    defer stbi_image_free(pixels);
 
-platform_create_window :: () {
-    window = LD.create_window(
-        window_width, window_height,
-        window_generic_title,
-        window_x, window_y,
-        background_color_rgb = color_as_3_floats(Color.BACKGROUND_0),
-    );
+    surface := SDL_CreateSurfaceFrom(width, height, .RGBA32, pixels, width * 4);
+    if !surface {
+        log_error("SDL_CreateSurfaceFrom (window icon): %", SDL_GetErrorString());
+        return;
+    }
+    defer SDL_DestroySurface(surface);
 
-    if LD.active_backend() != .WAYLAND {
-        data := icon_data.png_data;
-
-        width: s32;
-        height: s32;
-        n_chan: s32;
-        raw_pixels := stbi_load_from_memory(data.data, xx data.count, *width, *height, *n_chan, 4);
-        assert(raw_pixels != null, "Failed to parse PNG data!");
-        assert(icon_data.width == width && icon_data.height == height && icon_data.n_chan == n_chan,
-               "Missmatch between recorded icon data and PNG load result: (%, %, %) vs (%, %, %)",
-               icon_data.width, icon_data.height, icon_data.n_chan,
-               width, height, n_chan);
-
-        size := width * height;
-        pixels := cast(*u32) raw_pixels;
-        for 0..size - 1 {
-            v := pixels[it];
-            pixels[it] = (v & 0xff000000) | ((v & 0x00ff0000) >> 16) | (v & 0x0000ff00) | ((v & 0x000000ff) << 16);
-        }
-
-        LD.set_icon_from_raw_data(window, raw_pixels, width, height);
-
-        stbi_image_free(raw_pixels);
+    if !SDL_SetWindowIcon(window, surface) {
+        log("SDL_SetWindowIcon: %", SDL_GetErrorString());
     }
 }
 
-platform_maximize_window :: (window: Window_Type) {
-    LD.maximize_window(window);
-}
-
-platform_enable_drag_and_drop :: (window: Window_Type) {
-    typelist := string.["url/url", "text/uri-list", "text/plain", "application/octet-stream"];
-    LD.enable_dnd(window, typelist);
-}
-
-platform_get_dpi_scale :: (window: Window_Type) -> float {
-    return LD.get_dpi_scaling_factor(window);
-}
-
-platform_set_window_title :: (title: string) {
-    LD.set_window_title(window, title);
-}
-
-platform_wait_message :: inline () {
-    LD.wait_for_events();
-}
-
-platform_wake_up_main_thread :: () {
-    LD.wake_up_event_loop();
-}
-
-platform_set_refresh_timer :: (window: Window_Type) {
-    LD.timer_start(refresh_timer, 0, 1000);
-}
-
-platform_set_cursor_timer :: (window: Window_Type) {
-    LD.timer_start(cursor_timer, 0, 50);
-}
-
-platform_kill_cursor_timer :: (window: Window_Type) {
-    LD.timer_stop(cursor_timer);
+platform_reap_child_processes :: () {
+    XDG.reap_child_processes();
 }
 
 platform_enumerate_logical_drives :: () -> [] string {
@@ -222,7 +130,7 @@ platform_get_save_file_name :: (name := "") -> string, bool {
 }
 
 platform_find_font_by_name :: (name: string, allocator := temp) -> bool, string {
-    found, path := LD.find_font(name, allocator);
+    found, path := fc_find_font(name, allocator);
     return found, path;
 }
 
@@ -271,14 +179,7 @@ platform_path_contains :: inline (path: string, subpath: string) -> bool {
 platform_set_border_color :: inline () {
 }
 
-platform_show_cursor :: (show: bool) {
-}
-
 platform_get_troubleshooting_info :: () -> string /* temp */ {
-    using LD.GL.gl_procs;
-
-    system_info.ld_gl_backend = LD.active_gl_backend();
-
     push_allocator(temp);
 
     env_check :: (sb: *String_Builder, names: .. *u8) {
@@ -298,45 +199,6 @@ platform_get_troubleshooting_info :: () -> string /* temp */ {
                 if !starts_with(parts[0], to_string(prefix)) continue;
                 print_to_builder(sb, "  % : %\n", parts[0], parts[1]);
             }
-        }
-    }
-
-    gl_string :: (id: GLenum) -> string {
-        using LD.GL.gl_procs;
-        str_raw := glGetString(id);
-        return ifx str_raw then to_string(str_raw) else tprint("<GL error %>", glGetError());
-    }
-
-    gl_get_extensions :: (sb: *String_Builder) {
-        using LD.GL.gl_procs;
-        extension_count: u32;
-        extension: u32;
-        glGetIntegerv(GL_NUM_EXTENSIONS, xx *extension_count);
-
-        print_to_builder(sb, "  extensions (%):\n", extension_count);
-        width := 0;
-        while extension < extension_count {
-            ext_raw := glGetStringi(GL_EXTENSIONS, extension);
-            if !ext_raw {
-                print_to_builder(sb, "    >>> glGetStringi(GL_EXTENSIONS, %): %\n", extension, glGetError());
-                break;
-            }
-            ext := to_string(ext_raw);
-            if !width print_to_builder(sb, "    ");
-            if extension && width {
-                print_to_builder(sb, ", ");
-                width += 2;
-            }
-            if width + ext.count < 100 {
-                print_to_builder(sb, "%", ext);
-                width += ext.count;
-            } else {
-                print_to_builder(sb, "\n");
-                width = 0;
-            }
-
-            extension += 1;
-            if extension >= extension_count print_to_builder(sb, "\n");
         }
     }
 
@@ -408,47 +270,31 @@ platform_get_troubleshooting_info :: () -> string /* temp */ {
     print_to_builder(*sb, "\n");
 
     print_to_builder(*sb, "Interesting things in the environment:\n");
-    env_check(*sb, "FOCUS_LD_BACKEND", "FOCUS_LD_GL_BACKEND", "FOCUS_LD_FLAGS");
+    env_check_by_prefix(*sb, "SDL_");
     env_check(*sb, "DISPLAY", "WAYLAND_DISPLAY");
     env_check(*sb, "DESKTOP_SESSION", "XDG_SESSION_DESKTOP", "XDG_CURRENT_DESKTOP");
     env_check(*sb, "XCURSOR_THEME", "XCURSOR_SIZE");
     env_check(*sb, "LD_LIBRARY_PATH", "LD_PRELOAD");
     env_check(*sb, "PATH");
-    env_check_by_prefix(*sb, "__GL_");  // NVIDIA stuff
     print_to_builder(*sb, "\n");
 
     print_to_builder(*sb, "Loaded libraries:\n");
     get_loaded_libs(*sb);
     print_to_builder(*sb, "\n");
 
-    print_to_builder(*sb, "Linux_Display information:\n");
-    print_to_builder(*sb, "  desired backend    : %\n", system_info.ld_backend_choice);
-    print_to_builder(*sb, "  active backend     : %\n", system_info.ld_backend);
-    print_to_builder(*sb, "  desired GL backend : %\n", system_info.ld_gl_backend_choice);
-    print_to_builder(*sb, "  active GL backend  : %\n", system_info.ld_gl_backend);
-    print_to_builder(*sb, "\n");
-
-    LD.dump_debug_info(*sb);
-    print_to_builder(*sb, "\n");
-
-    print_to_builder(*sb, "OpenGL Information:\n");
-    print_to_builder(*sb, "  vendor       : %\n", gl_string(GL_VENDOR));
-    print_to_builder(*sb, "  renderer     : %\n", gl_string(GL_RENDERER));
-    print_to_builder(*sb, "  version      : %\n", gl_string(GL_VERSION));
-    print_to_builder(*sb, "  GLSL version : %\n", gl_string(GL_SHADING_LANGUAGE_VERSION));
-    gl_get_extensions(*sb);
+    print_to_builder(*sb, "SDL information:\n");
+    version := SDL_GetVersion();
+    print_to_builder(*sb, "  runtime version    : %.%.%\n",
+                     version / 1000000, (version / 1000) % 1000, version % 1000);
+    video_driver := SDL_GetCurrentVideoDriver();
+    print_to_builder(*sb, "  active video driver: %\n",
+                     ifx video_driver then to_string(video_driver) else "<none>");
     print_to_builder(*sb, "\n");
 
     ret := builder_to_string(*sb);
     log("Troubleshooting data: % bytes", ret.count);
     return ret;
 }
-
-/*
- * `Linux_Display` is empty on platforms other than Linux, so importing it should be basically
- * free on Windows/MacOS.
- */
-LD :: #import "Linux_Display"()(VALIDATE_USAGE = DEBUG);
 
 #scope_file
 
@@ -459,41 +305,13 @@ XDG :: #import "XDG";
 #import "File";
 #import "File_Utilities";
 #import "stb_image";
+#load "linux_fontconfig.jai";
 
 // Application icon
-icon_data :: #run -> Linux_Icon {
+icon_png :: #run -> string {
     data, success := read_entire_file("images/focus.png");
     assert(success, "Failed to read Linux icon!");
-
-    icon: Linux_Icon;
-    raw_pixels := stbi_load_from_memory(data.data, xx data.count, *icon.width, *icon.height, *icon.n_chan, 4);
-    assert(raw_pixels != null, "Failed to parse PNG data!");
-    assert(icon.n_chan == 4, "Expected 4 channels per pixel, got %!", icon.n_chan);
-
-    icon.png_data = data;
-
-    stbi_image_free(raw_pixels);
-
-    return icon;
+    return data;
 };
-
-Linux_Icon :: struct {
-    width: s32;
-    height: s32;
-    n_chan: s32;
-    png_data: string;
-}
-
-cursor_timer: LD.Timer;
-refresh_timer: LD.Timer;
-xdg_reap_timer: LD.Timer;
-
-Linux_System_Info :: struct {
-    ld_backend_choice: LD.BACKEND_CHOICE;
-    ld_backend: LD.ACTIVE_BACKEND;
-    ld_gl_backend_choice: LD.GL_BACKEND_CHOICE;
-    ld_gl_backend: LD.GL_BACKEND;
-}
-system_info: Linux_System_Info;
 
 environ: **u8 #elsewhere;  // provided by the C runtime

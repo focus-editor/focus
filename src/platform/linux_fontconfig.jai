@@ -79,6 +79,10 @@ fc_find_font :: (name: string, allocator := temp) -> success: bool, path: string
 }
 
 #scope_file
+#import "Basic";
+#import "Linux";
+#import "POSIX";
+#import "String";
 
 load_fc_lib :: () -> bool {
     // if fc_lib_handle {
