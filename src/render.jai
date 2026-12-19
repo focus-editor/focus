@@ -14,7 +14,9 @@ init_renderer :: (window: *SDL_Window) {
     if !device then panic_messagebox("SDL_CreateGPUDevice (%) failed: %", DRIVER_NAME, SDL_GetErrorString());
 
     check_sdl(SDL_ClaimWindowForGPUDevice(device, window), "SDL_ClaimWindowForGPUDevice");
-    check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
+    if SDL_WindowSupportsGPUPresentMode(device, window, .IMMEDIATE) {
+        check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
+    }
     check_sdl(SDL_SetGPUAllowedFramesInFlight(device, 1), "SDL_SetGPUAllowedFramesInFlight");
 
     format := SDL_GetGPUSwapchainTextureFormat(device, window);
@@ -258,8 +260,16 @@ store_glyph_mask :: (pixels: *u8, width: s32, height: s32, pitch: s32) -> *Text_
 
 #scope_file
 
-DRIVER_NAME   :: "direct3d12";
-SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_DXIL;
+#if OS == .WINDOWS {
+    DRIVER_NAME   :: "direct3d12";
+    SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_DXIL;
+} else #if OS == .LINUX {
+    DRIVER_NAME   :: "vulkan";
+    SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_SPIRV;
+} else #if OS == .MACOS {
+    DRIVER_NAME   :: "metal";
+    SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_METALLIB;
+}
 
 Vertex :: struct {
     position: Vector2;
@@ -295,22 +305,22 @@ vertices:  [..] Vertex;
 batches:   [..] Draw_Batch;
 scissor: SDL_Rect;
 
-MAIN_VS_CODE            :: #run read_shader("main.vs.dxil");
-MAIN_PS_CODE_SOLID      :: #run read_shader("main.solid.dxil");
-MAIN_PS_CODE_ROUNDED    :: #run read_shader("main.rounded.dxil");
-MAIN_PS_CODE_GRADIENT   :: #run read_shader("main.gradient.dxil");
-MAIN_PS_CODE_TEXT       :: #run read_shader("main.text.dxil");
-MAIN_PS_CODE_TEXT_LCD_R :: #run read_shader("main.text_lcd_r.dxil");
+MAIN_VS_CODE            :: #run read_shader("main.vs");
+MAIN_PS_CODE_SOLID      :: #run read_shader("main.solid");
+MAIN_PS_CODE_ROUNDED    :: #run read_shader("main.rounded");
+MAIN_PS_CODE_GRADIENT   :: #run read_shader("main.gradient");
+MAIN_PS_CODE_TEXT       :: #run read_shader("main.text");
+MAIN_PS_CODE_TEXT_LCD_R :: #run read_shader("main.text_lcd_r");
 MAIN_PS_CODE_TEXT_LCD_G :: MAIN_PS_CODE_TEXT;
-MAIN_PS_CODE_TEXT_LCD_B :: #run read_shader("main.text_lcd_b.dxil");
+MAIN_PS_CODE_TEXT_LCD_B :: #run read_shader("main.text_lcd_b");
 
 read_shader :: (name: string) -> string {
     #if OS == .WINDOWS {
-        path := tprint("%/shaders/compiled/windows/%", #filepath, name);
-    } else if OS == .LINUX {
-        path := tprint("%/shaders/compiled/linux/%", #filepath, name);
-    } else if OS == .MACOS {
-        path := tprint("%/shaders/compiled/macos/%", #filepath, name);
+        path := tprint("%/shaders/compiled/windows/%.dxil", #filepath, name);
+    } else #if OS == .LINUX {
+        path := tprint("%/shaders/compiled/linux/%.spv", #filepath, name);
+    } else #if OS == .MACOS {
+        path := tprint("%/shaders/compiled/macos/%.metallib", #filepath, name);
     }
     data, ok := read_entire_file(path);
     assert(ok && data.count > 0, "Could not read shader: %", path);

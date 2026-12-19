@@ -126,6 +126,7 @@ run_main_loop :: () {
         }
 
         update_frame_time();
+        #if OS == .LINUX then platform_reap_child_processes();
 
         workspace_update();
         finder_update();
@@ -353,6 +354,7 @@ create_main_window :: () {
     window = SDL_CreateWindow(temp_c_string(window_generic_title), w, h, .RESIZABLE | .HIDDEN | .HIGH_PIXEL_DENSITY);
     check_sdl(window != null, "SDL_CreateWindow");
     SDL_SetWindowPosition(window, x, y);
+    #if OS == .LINUX then platform_set_window_icon(window);
 
     init_renderer(window);
 

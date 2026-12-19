@@ -860,7 +860,6 @@ Loaded_Config :: struct {
 }
 
 Linux_Config :: struct {
-    scaling_factor: float = 0.0;
     explorer_command: string;
     explorer_reveal_command: string;
 }
