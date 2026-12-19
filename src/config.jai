@@ -276,10 +276,6 @@ replace_and_apply_config :: (new_config: Config, diff: Config_Diff) {
         update_editor_line_height();
     }
 
-    if diff.settings_changed {
-        Simp.set_show_tab_characters_in_selection(context.config.settings.show_tab_characters_in_selection);
-    }
-
     if diff.search_max_results_changed then finder.need_to_refresh_results = true;
 
     // Update languages before any settings-dependent refreshes.
@@ -1120,7 +1116,6 @@ Projects_Sorting_Order    :: enum { most_recent_first; alphabetical; alphabetica
 Line_Endings              :: enum { lf; crlf; preserve; }
 
 Font_Anti_Aliasing        :: enum { lcd; normal; }
-#poke_name Simp Font_Anti_Aliasing;
 
 File_Specific_Settings :: struct {
     match_rules: Match_Rules;

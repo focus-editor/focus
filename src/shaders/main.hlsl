@@ -29,6 +29,14 @@ float4 ps_solid(Pixel p) : SV_Target0 {
     return p.color;
 }
 
+Texture2D<float> text_atlas : register(t0, space2);
+SamplerState text_sampler : register(s0, space2);
+
+float4 ps_text(Pixel p) : SV_Target0 {
+    float coverage = text_atlas.Sample(text_sampler, p.local);
+    return float4(p.color.rgb, p.color.a * coverage);
+}
+
 float4 ps_rounded(Pixel p) : SV_Target0 {
     float2 half_size = p.params.xy;
     float radius   = p.params.z;

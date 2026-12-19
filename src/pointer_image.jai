@@ -33,7 +33,7 @@ pointer_end_frame :: () {
     if SDL_SetCursor(cursor) then applied_pointer = image;
 }
 
-deinit_pointers :: () {
+deinit_mouse_pointers :: () {
     for cursor : pointers {
         if cursor then SDL_DestroyCursor(cursor);
     }
