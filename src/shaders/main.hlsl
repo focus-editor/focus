@@ -37,6 +37,16 @@ float4 ps_text(Pixel p) : SV_Target0 {
     return float4(p.color.rgb, p.color.a * coverage);
 }
 
+float4 ps_text_lcd_r(Pixel p) : SV_Target0 {
+    float coverage = text_atlas.Sample(text_sampler, p.local, int2(-1, 0));
+    return float4(p.color.rgb, p.color.a * coverage);
+}
+
+float4 ps_text_lcd_b(Pixel p) : SV_Target0 {
+    float coverage = text_atlas.Sample(text_sampler, p.local, int2(1, 0));
+    return float4(p.color.rgb, p.color.a * coverage);
+}
+
 float4 ps_rounded(Pixel p) : SV_Target0 {
     float2 half_size = p.params.xy;
     float radius   = p.params.z;

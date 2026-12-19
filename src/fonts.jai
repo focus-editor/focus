@@ -77,12 +77,12 @@ refresh_fonts :: () {
 
         base_size := ifx font_role.source == .main then style.font_size else style.font_ui_size;
         pixel_size := font_pixel_size(base_size + font_role.size_offset + font_zoom_steps);
-        font := get_font_at_size(source.name, source.data, pixel_size, hinting = style.font_hinting);
+        font := get_font_at_size(source.name, source.data, pixel_size, hinting = style.font_hinting, anti_aliasing = style.font_anti_aliasing);
         assert(font != null);
         sized_fonts[xx font_role.role] = font;
 
-        // Warm every role's atlas to avoid repeated texture uploads during drawing.
-        prepare_text(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
+        // Cache common glyphs before the first draw at this size
+        get_text_width(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
     }
 
     update_editor_line_height();
@@ -244,7 +244,7 @@ load_font_by_name :: (name: string, kind: Font_Kind) -> Loaded_Font, success: bo
     font_data, success := read_entire_file(font_path);
     if !success return .{}, false, tprint("Couldn't read font '%' from '%'.", name, font_path);
 
-    // Check that the font can be rendered
+    // Check that the font can be initialised
     default_size := DEFAULT_FONT_MAIN_SIZE;
     if #complete kind == {
         case .main;           default_size = DEFAULT_FONT_MAIN_SIZE;
