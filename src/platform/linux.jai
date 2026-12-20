@@ -11,6 +11,11 @@ platform_setup :: inline () {
         log_error("SDL_SetAppMetadata: %", SDL_GetErrorString());
     }
 
+    signal(SIGPIPE, SIG_IGN);
+
+    // A user desktop entry would shadow the launcher installed by the package.
+    if file_exists(tprint("/usr/share/applications/%.desktop", app_id)) return;
+
     data_dir := platform_data_dir();
     defer free(data_dir);
 
@@ -66,8 +71,6 @@ DONE;
         write_entire_file(desktop_entry_path, desktop_entry_data);
         free(desktop_entry_data);
     }
-
-    signal(SIGPIPE, SIG_IGN);
 }
 
 platform_data_dir :: () -> string {

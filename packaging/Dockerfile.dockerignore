@@ -1,0 +1,11 @@
+.build/
+build_debug/
+build_release/
+dist/
+src/shaders/compiled/**/*.tmp
+modules/SDL3/bin/
+.focus-config
+.focus-config.bak
+global.focus-config
+projects/
+temp/
