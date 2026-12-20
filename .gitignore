@@ -11,7 +11,7 @@ projects/
 temp/
 build_release/
 build_debug/
-src/shaders/compiled/
+src/shaders/compiled/**/*.tmp
 
 .vscode/
 

@@ -26,6 +26,30 @@ https://discord.gg/eSXquAzTmW
 
 Minimum Jai version: `0.3.001` (the language is currently in closed beta, but it will hopefully go into open beta soon)
 
+**On Linux, build a package:**
+
+```sh
+jai first.jai - release package=deb
+jai first.jai - release package=rpm
+```
+
+Packages are written to `build_release/`.
+
+**With Docker**, run from the repo root and replace `/opt/jai` if needed:
+
+```sh
+# DEB (Ubuntu 22.04 base)
+docker buildx build --platform linux/amd64 -f packaging/Dockerfile \
+  --build-context jai=/opt/jai --output type=local,dest=build_release .
+
+# RPM (Fedora 44 base)
+docker buildx build --platform linux/amd64 -f packaging/Dockerfile \
+  --build-context jai=/opt/jai --build-arg BASE=fedora:44 --build-arg FORMAT=rpm \
+  --output type=local,dest=build_release .
+```
+
+If Docker's bridge network can't reach package repositories on Linux, add `--network=host --allow=network.host`.
+
 **On macOS:**
 
 1. Full XCode must be installed
@@ -65,9 +89,9 @@ The editor is in beta. This means you may encounter some bugs here and there, an
 
 - The editor was inspired by [Jamie Brandon's blog post](https://www.scattered-thoughts.net/writing/focus-intro/). Nothing other than the name was borrowed from his editor - the name was just too good.
 
-- I am very grateful to my wife who supported me along the way and took on the bigger share of the housework to let me work on the editor.
-
 - A special thanks to the two early adopters who helped to make the editor more robust and more enjoyable to use: [@cookednick](https://github.com/cookednick) and [@ustance](https://github.com/ustance).
+
+- The editor uses [SDL3](https://wiki.libsdl.org/SDL3/FrontPage) for cross-platform compatibility.
 
 - The default font [FiraCode](https://github.com/tonsky/FiraCode) is created by [Nikita Prokopov](https://github.com/tonsky).
 

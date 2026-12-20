@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Focus
+GenericName=Text Editor
+Comment=Edit code and text files
+Exec=/usr/bin/focus
+Icon=dev.focus-editor.focus
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=code;editor;text;
+StartupWMClass=dev.focus-editor.focus

@@ -250,9 +250,9 @@ build :: () {
 
 build_shaders :: () -> bool {
     File_Utilities :: #import "File_Utilities";
+    Hash :: #import "Hash";
 
     Shader :: struct {
-        source:  string;
         name:    string;
         profile: string;
         entry:   string;
@@ -267,47 +267,66 @@ build_shaders :: () -> bool {
         SHADER_EXT :: "spv";
     }
     SHADERS :: Shader.[
-        .{MAIN, "main.vs",         "vs_6_0", "vs_main"},
-        .{MAIN, "main.solid",      "ps_6_0", "ps_solid"},
-        .{MAIN, "main.text",       "ps_6_0", "ps_text"},
-        .{MAIN, "main.text_lcd_r", "ps_6_0", "ps_text_lcd_r"},
-        .{MAIN, "main.text_lcd_b", "ps_6_0", "ps_text_lcd_b"},
-        .{MAIN, "main.rounded",    "ps_6_0", "ps_rounded"},
-        .{MAIN, "main.gradient",   "ps_6_0", "ps_gradient"},
+        .{"main.vs",         "vs_6_0", "vs_main"},
+        .{"main.solid",      "ps_6_0", "ps_solid"},
+        .{"main.text",       "ps_6_0", "ps_text"},
+        .{"main.text_lcd_r", "ps_6_0", "ps_text_lcd_r"},
+        .{"main.text_lcd_b", "ps_6_0", "ps_text_lcd_b"},
+        .{"main.rounded",    "ps_6_0", "ps_rounded"},
+        .{"main.gradient",   "ps_6_0", "ps_gradient"},
     ];
 
+    dxc_flags: [] string;
+    #if OS == .LINUX dxc_flags = .["-spirv", "-DFOCUS_SPIRV=1"];
+
+    source, source_ok := read_entire_file(MAIN);
+    if !source_ok {
+        compiler_report(tprint("Could not read shader source '%'.", MAIN));
+        return false;
+    }
+    defer free(source);
+
+    input_hash := Hash.fnv1a_hash(source.data, source.count);
+    for flag : dxc_flags {
+        line := tprint("%\n", flag);
+        input_hash = Hash.fnv1a_hash(line.data, line.count, input_hash);
+    }
+
+    outputs: [SHADERS.count] string;
     for shader : SHADERS {
         output := tprint("%/%.%", SHADER_DIR, shader.name, SHADER_EXT);
-        source_time, source_exists := File_Utilities.file_modtime(shader.source);
-        if !source_exists {
-            compiler_report(tprint("Could not read shader modification time: '%'.", shader.source));
-            return false;
-        }
+        outputs[it_index] = output;
+        entry := tprint("%\n%\n%\n", output, shader.profile, shader.entry);
+        input_hash = Hash.fnv1a_hash(entry.data, entry.count, input_hash);
+    }
 
-        output_time, output_size, output_exists := File_Utilities.file_modtime_and_size(output);
-        if output_exists && output_size > 0 && output_time >= source_time continue;
+    stamp_path := tprint("%/shaders.stamp", SHADER_DIR);
+    stamp, has_stamp := read_entire_file(stamp_path, log_errors = false);
+    defer free(stamp);
+    if has_stamp && stamp && stamp == shader_cache_stamp(input_hash, outputs) return true;
 
-        output_dir := path_strip_filename(output);
-        if output_dir && !make_directory_if_it_does_not_exist(output_dir, recursive = true) {
-            compiler_report(tprint("Could not create shader output directory '%'.", output_dir));
-            return false;
-        }
+    if !make_directory_if_it_does_not_exist(SHADER_DIR, recursive = true) {
+        compiler_report(tprint("Could not create shader output directory '%'.", SHADER_DIR));
+        return false;
+    }
 
+    for shader : SHADERS {
+        output := outputs[it_index];
         temp_output := tprint("%.tmp", output);
         defer file_delete(temp_output);
 
         print("Compiling shader %\n", output);
-        #if OS == .LINUX {
-            result := run_command("dxc", "-spirv", "-DFOCUS_SPIRV=1", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
-        } else {
-            result := run_command("dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, shader.source);
-        }
+        args: [..] string;
+        args.allocator = temp;
+        array_add(*args, "dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, MAIN);
+        array_add(*args, ..dxc_flags);
+        result := run_command(..args);
         if result.type == .FAILED_TO_LAUNCH {
-            compiler_report("Could not launch dxc. Make sure it is on PATH.");
+            compiler_report("Compiled shaders are missing or out of date. Put dxc on PATH to regenerate them.");
             return false;
         }
         if result.type != .EXITED || result.exit_code != 0 {
-            compiler_report(tprint("dxc failed for '%' (entry '%', result %, exit code %).", shader.source, shader.entry, result.type, result.exit_code));
+            compiler_report(tprint("dxc failed for '%' (entry '%', result %, exit code %).", MAIN, shader.entry, result.type, result.exit_code));
             return false;
         }
 
@@ -317,7 +336,27 @@ build_shaders :: () -> bool {
         }
     }
 
+    // Include the outputs in the stamp so a partial rebuild can't validate old bytecode.
+    new_stamp := shader_cache_stamp(input_hash, outputs);
+    temp_stamp := tprint("%.tmp", stamp_path);
+    defer file_delete(temp_stamp);
+    if !new_stamp || !write_entire_file(temp_stamp, new_stamp) ||
+       !File_Utilities.atomic_file_replace_or_just_rename_if_destination_file_does_not_exist(temp_stamp, stamp_path) {
+        compiler_report(tprint("Could not update shader cache stamp '%'.", stamp_path));
+        return false;
+    }
     return true;
+}
+
+shader_cache_stamp :: (hash: u64, outputs: [] string) -> string {
+    Hash :: #import "Hash";
+    for path : outputs {
+        data, ok := read_entire_file(path, log_errors = false);
+        defer free(data);
+        if !ok || !data return "";
+        hash = Hash.fnv1a_hash(data.data, data.count, hash);
+    }
+    return tprint("focus-shaders-v1:%\n", hash);
 }
 
 check_compiler_version :: () {
@@ -568,7 +607,7 @@ plugins: [..] *Metaprogram_Plugin;
         <string>%</string>
 
         <key>NSHumanReadableCopyright</key>
-        <string>© 2023 Ivan Ivanov</string>
+        <string>© 2027 Ivan Ivanov</string>
 
         <key>NSHighResolutionCapable</key>
         <true/>

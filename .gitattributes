@@ -1,1 +1,4 @@
 * text=auto eol=lf
+src/shaders/compiled/**/*.spv binary
+src/shaders/compiled/**/*.dxil binary
+src/shaders/compiled/**/*.metallib binary
