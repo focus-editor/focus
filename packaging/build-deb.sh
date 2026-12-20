@@ -74,6 +74,7 @@ Architecture: $arch
 Section: editors
 Priority: optional
 Maintainer: obiwanus <ivan+focus@ivanovs.info>
+Homepage: https://focus-editor.dev/
 Installed-Size: $installed_size
 Depends: $shlibs, libvulkan1, libx11-6, libxext6, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0
 Recommends: mesa-vulkan-drivers | vulkan-icd, libfontconfig1, xdg-utils, libdecor-0-0, libxcursor1, libxfixes3, libxi6, libxrandr2, libxss1, libxtst6
