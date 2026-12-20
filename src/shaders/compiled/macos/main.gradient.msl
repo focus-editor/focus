@@ -1,0 +1,136 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct ps_gradient_out
+{
+    float4 out_var_SV_Target0 [[color(0)]];
+};
+
+struct ps_gradient_in
+{
+    float4 in_var_TEXCOORD0 [[user(locn0)]];
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+    float4 in_var_TEXCOORD2 [[user(locn2), flat]];
+};
+
+fragment ps_gradient_out ps_gradient(ps_gradient_in in [[stage_in]])
+{
+    ps_gradient_out out = {};
+    float _48 = 1.0 - in.in_var_TEXCOORD1.y;
+    float2 _49 = float2(in.in_var_TEXCOORD1.x, _48);
+    float3 _220;
+    switch (uint(in.in_var_TEXCOORD2.x))
+    {
+        case 0u:
+        {
+            _220 = float3(in.in_var_TEXCOORD2.y, in.in_var_TEXCOORD1.x, _48);
+            break;
+        }
+        case 1u:
+        {
+            _220 = float3(in.in_var_TEXCOORD1.x, in.in_var_TEXCOORD2.y, _48);
+            break;
+        }
+        case 2u:
+        {
+            _220 = float3(in.in_var_TEXCOORD1.x, _48, in.in_var_TEXCOORD2.y);
+            break;
+        }
+        case 3u:
+        {
+            _220 = float3(_48) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD2.y) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * in.in_var_TEXCOORD1.x) * (1.0 - abs((2.0 * _48) - 1.0)));
+            break;
+        }
+        case 4u:
+        {
+            _220 = float3(_48) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD1.x) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * in.in_var_TEXCOORD2.y) * (1.0 - abs((2.0 * _48) - 1.0)));
+            break;
+        }
+        case 5u:
+        {
+            _220 = float3(in.in_var_TEXCOORD2.y) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD1.x) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * _48) * (1.0 - abs((2.0 * in.in_var_TEXCOORD2.y) - 1.0)));
+            break;
+        }
+        case 16u:
+        {
+            _220 = float3(_48, 0.0, 0.0);
+            break;
+        }
+        case 17u:
+        {
+            _220 = float3(0.0, _48, 0.0);
+            break;
+        }
+        case 18u:
+        {
+            _220 = float3(0.0, 0.0, _48);
+            break;
+        }
+        case 19u:
+        {
+            _220 = float3(0.5) + (((fast::clamp(abs((fract(float3(_48) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * 1.0) * 1.0);
+            break;
+        }
+        case 20u:
+        {
+            _220 = float3(0.5) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD2.y) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * _48) * 1.0);
+            break;
+        }
+        case 21u:
+        {
+            _220 = float3(_48) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD2.y) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * 1.0) * (1.0 - abs((2.0 * _48) - 1.0)));
+            break;
+        }
+        case 22u:
+        {
+            _220 = float3(_48);
+            break;
+        }
+        case 32u:
+        {
+            _220 = float3(in.in_var_TEXCOORD1.x, 0.0, 0.0);
+            break;
+        }
+        case 33u:
+        {
+            _220 = float3(0.0, in.in_var_TEXCOORD1.x, 0.0);
+            break;
+        }
+        case 34u:
+        {
+            _220 = float3(0.0, 0.0, in.in_var_TEXCOORD1.x);
+            break;
+        }
+        case 35u:
+        {
+            _220 = float3(0.5) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD1.x) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * 1.0) * 1.0);
+            break;
+        }
+        case 36u:
+        {
+            _220 = float3(0.5) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD2.y) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * in.in_var_TEXCOORD1.x) * 1.0);
+            break;
+        }
+        case 37u:
+        {
+            _220 = float3(in.in_var_TEXCOORD1.x) + (((fast::clamp(abs((fract(float3(in.in_var_TEXCOORD2.y) + float3(0.0, 0.666666686534881591796875, 0.3333333432674407958984375)) * 6.0) - float3(3.0)) - float3(1.0), float3(0.0), float3(1.0)) - float3(0.5)) * 1.0) * (1.0 - abs((2.0 * in.in_var_TEXCOORD1.x) - 1.0)));
+            break;
+        }
+        case 38u:
+        {
+            _220 = float3(in.in_var_TEXCOORD1.x);
+            break;
+        }
+        default:
+        {
+            _220 = float3(0.0);
+            break;
+        }
+    }
+    float3 _231 = fast::clamp(_220, float3(0.0), float3(1.0)) * 255.0;
+    out.out_var_SV_Target0 = float4(((floor(_231) + float3(1.0)) - step(fract(_231), fract(sin(float3(dot(_49, float2(12.98980045318603515625, 78.233001708984375)), dot(_49 * float2(2.0, 1.0), float2(12.98980045318603515625, 78.233001708984375)), dot(_49 * 2.0, float2(12.98980045318603515625, 78.233001708984375)))) * 43758.546875))) * float3(0.0039215688593685626983642578125), in.in_var_TEXCOORD0.w);
+    return out;
+}
+

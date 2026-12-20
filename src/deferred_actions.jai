@@ -369,10 +369,18 @@ execute_save_as :: (action: Deferred_Action) -> Action_Result {
         }
     }
 
-    if (OS == .WINDOWS || OS == .MACOS) && context.config.settings.prefer_system_file_dialogs {
-        file_path, success := platform_get_save_file_name(get_buffer_name(buffer));
-        if !success return .CANCEL;  // the user did not select a file
-        return _save_to_file_path(buffer, file_path, is_move);
+    if context.config.settings.prefer_system_file_dialogs {
+        #if OS == .WINDOWS {
+            file_path, success := platform_get_save_file_name(get_buffer_name(buffer));
+            if !success return .CANCEL;
+            return _save_to_file_path(buffer, file_path, is_move);
+        } else #if OS == .MACOS {
+            location := ifx buffer.has_file then buffer.file.full_path else get_buffer_name(buffer);
+            result, file_path := platform_get_save_file_name(action.id, location);
+            if result == .PENDING return .WAIT;
+            if result == .CANCEL return .CANCEL;
+            return _save_to_file_path(buffer, file_path, is_move);
+        }
     }
 
     result, file_path := open_file_dialog_get_result(action.id);
