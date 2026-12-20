@@ -52,7 +52,7 @@ If Docker's bridge network can't reach package repositories on Linux, add `--net
 
 **On macOS:**
 
-1. Full XCode must be installed
+1. Install full Xcode and select it with `xcode-select`. Focus requires macOS 10.14 or later on Intel with a Mac2-family Metal GPU, or macOS 11 or later on Apple Silicon.
 
 2. To avoid multiple security warnings like [in these screenshots](https://github.com/focus-editor/focus/issues/6#issuecomment-1531240978):
 > "freetype.dylib" cannot be opened because the developer cannot be verified. macOS cannot verify that this app is free from malware.
@@ -61,13 +61,9 @@ If Docker's bridge network can't reach package repositories on Linux, add `--net
 
 `xattr -d -r com.apple.quarantine /path/to/your/jai/distribution`
 
-3. Compile:
+3. Run `/path/to/jai-macos first.jai - release`. The release build automatically creates a DMG in the repository root for the architecture running Jai: `Focus-<version>-Apple.dmg` on Apple Silicon or `Focus-<version>-Intel.dmg` on Intel.
 
-    a. `/path/to/jai-macos first.jai - release`
-
-    or
-
-    b. `arch -x86_64 /path/to/jai-macos first.jai - release`
+    To also build the Intel DMG on Apple Silicon, run `arch -x86_64 /path/to/jai-macos first.jai - release` with Rosetta installed.
 
 
 ## Disclaimer

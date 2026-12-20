@@ -21,7 +21,8 @@ build :: () {
     check_compiler_version();
 
     options := get_build_options();
-    options.minimum_os_version = .{10, 13};
+    options.minimum_os_version = .{10, 14};
+    #if OS == .MACOS && CPU == .ARM64 options.minimum_os_version = .{11, 0};
     options.temporary_storage_size = 4 * 1024 * 1024;  // for the main thread
     args := options.compile_time_command_line;
 
@@ -111,6 +112,17 @@ build :: () {
             // set_build_options_dc(.{append_linker_arguments=.["/SUBSYSTEM:windows", "/ENTRY:mainCRTStartup", "ws2_32.lib", "msvcprtd.lib"]}, w);
         } else {
             set_build_options_dc(.{append_linker_arguments=.["ws2_32.lib", "msvcprtd.lib"]}, w);
+        }
+    } else #if OS == .MACOS {
+        if options.output_type != .NO_OUTPUT {
+            File_Utilities :: #import "File_Utilities";
+            result, runtime := run_command("xcrun", "--sdk", "macosx", "clang", "--print-libgcc-file-name", capture_and_return_output = true);
+            runtime = trim(runtime);
+            if result.type != .EXITED || result.exit_code != 0 || !File_Utilities.file_exists(runtime) {
+                compiler_report("Could not locate Xcode's Clang runtime for static SDL linking.");
+                exit(1);
+            }
+            set_build_options_dc(.{append_linker_arguments = .[runtime, "-weak_framework", "UniformTypeIdentifiers"]}, w);
         }
     }
 
@@ -211,30 +223,9 @@ build :: () {
             log_error("ERROR: Couldn't add manifest to executable '%'\n", exe_path);
         }
     } else #if OS == .MACOS {
-        if !optimized return; // When debugging, use the Unix program directly. This saves us compile time.
-
-        // Set up our temporary directory to turn into a .dmg disk image
-        DMG_DIR :: "dmg";
-        run_command("mkdir", DMG_DIR);
-
-        // Generate Focus.app inside our temporary directory
-        set_working_directory(DMG_DIR);
-        create_app_bundle("Focus", tprint("../build_release/%", options.output_executable_name), "../images/mac.png", "", true, true);
-        write_entire_file("Focus.app/Contents/Info.plist", tprint(INFO_PLIST_CONTENTS, VERSION, VERSION));
-        set_working_directory(#filepath);
-
-        // Create a symbolic link to /Applications (what all the cool kids do)
-        run_command("ln", "-s", "/Applications", DMG_DIR);
-
-        // Generate a .DMG using Disk Utility
-        file_name := ifx CPU == .X64 tprint("Focus-%-Intel.dmg", VERSION) else tprint("Focus-%-Apple.dmg", VERSION);
-        run_command("hdiutil", "create", "-volname", tprint("Focus %", VERSION), "-srcfolder", DMG_DIR, "-ov", "-format", "UDZO", file_name);
-
-        // Remove our temporary directory when we're done
-        run_command("rm", "-r", DMG_DIR);
-
-        #import "MacOS_Bundler";
-        #import "File";
+        if !optimized return; // When debugging, use the Unix program directly.
+        minimum_os := options.minimum_os_version;
+        if !package_macos(tprint("%/%", build_dir, options.output_executable_name), tprint("%.%", minimum_os.major, minimum_os.minor)) exit(1);
     } else #if OS == .LINUX {
         if !package_format return;
 
@@ -249,6 +240,19 @@ build :: () {
 }
 
 build_shaders :: () -> bool {
+    #if OS == .WINDOWS {
+        return build_shader_set("src/shaders/compiled/windows", "dxil", .[]);
+    } else #if OS == .LINUX {
+        return build_shader_set(SPIRV_SHADER_DIR, "spv", SPIRV_FLAGS);
+    } else #if OS == .MACOS {
+        return build_shader_set("src/shaders/compiled/macos", "msl", SPIRV_FLAGS, convert_to_msl = true);
+    }
+}
+
+SPIRV_SHADER_DIR :: "src/shaders/compiled/linux";
+SPIRV_FLAGS :: string.["-spirv", "-DFOCUS_SPIRV=1"];
+
+build_shader_set :: (shader_dir: string, shader_ext: string, dxc_flags: [] string, convert_to_msl := false) -> bool {
     File_Utilities :: #import "File_Utilities";
     Hash :: #import "Hash";
 
@@ -259,13 +263,6 @@ build_shaders :: () -> bool {
     }
 
     MAIN :: "src/shaders/main.hlsl";
-    #if OS == .WINDOWS {
-        SHADER_DIR :: "src/shaders/compiled/windows";
-        SHADER_EXT :: "dxil";
-    } else #if OS == .LINUX {
-        SHADER_DIR :: "src/shaders/compiled/linux";
-        SHADER_EXT :: "spv";
-    }
     SHADERS :: Shader.[
         .{"main.vs",         "vs_6_0", "vs_main"},
         .{"main.solid",      "ps_6_0", "ps_solid"},
@@ -275,9 +272,6 @@ build_shaders :: () -> bool {
         .{"main.rounded",    "ps_6_0", "ps_rounded"},
         .{"main.gradient",   "ps_6_0", "ps_gradient"},
     ];
-
-    dxc_flags: [] string;
-    #if OS == .LINUX dxc_flags = .["-spirv", "-DFOCUS_SPIRV=1"];
 
     source, source_ok := read_entire_file(MAIN);
     if !source_ok {
@@ -292,21 +286,26 @@ build_shaders :: () -> bool {
         input_hash = Hash.fnv1a_hash(line.data, line.count, input_hash);
     }
 
+    MSL_FLAG :: "--msl";
+    if convert_to_msl then input_hash = Hash.fnv1a_hash(MSL_FLAG.data, MSL_FLAG.count, input_hash);
+
     outputs: [SHADERS.count] string;
     for shader : SHADERS {
-        output := tprint("%/%.%", SHADER_DIR, shader.name, SHADER_EXT);
+        output := tprint("%/%.%", shader_dir, shader.name, shader_ext);
         outputs[it_index] = output;
         entry := tprint("%\n%\n%\n", output, shader.profile, shader.entry);
         input_hash = Hash.fnv1a_hash(entry.data, entry.count, input_hash);
     }
 
-    stamp_path := tprint("%/shaders.stamp", SHADER_DIR);
+    stamp_path := tprint("%/shaders.stamp", shader_dir);
     stamp, has_stamp := read_entire_file(stamp_path, log_errors = false);
     defer free(stamp);
     if has_stamp && stamp && stamp == shader_cache_stamp(input_hash, outputs) return true;
 
-    if !make_directory_if_it_does_not_exist(SHADER_DIR, recursive = true) {
-        compiler_report(tprint("Could not create shader output directory '%'.", SHADER_DIR));
+    if convert_to_msl && !build_shader_set(SPIRV_SHADER_DIR, "spv", dxc_flags) return false;
+
+    if !make_directory_if_it_does_not_exist(shader_dir, recursive = true) {
+        compiler_report(tprint("Could not create shader output directory '%'.", shader_dir));
         return false;
     }
 
@@ -318,15 +317,20 @@ build_shaders :: () -> bool {
         print("Compiling shader %\n", output);
         args: [..] string;
         args.allocator = temp;
-        array_add(*args, "dxc", "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, MAIN);
-        array_add(*args, ..dxc_flags);
+        tool := ifx convert_to_msl then "spirv-cross" else "dxc";
+        if convert_to_msl {
+            array_add(*args, tool, tprint("%/%.spv", SPIRV_SHADER_DIR, shader.name), MSL_FLAG, "--output", temp_output);
+        } else {
+            array_add(*args, tool, "-T", shader.profile, "-E", shader.entry, "-Fo", temp_output, MAIN);
+            array_add(*args, ..dxc_flags);
+        }
         result := run_command(..args);
         if result.type == .FAILED_TO_LAUNCH {
-            compiler_report("Compiled shaders are missing or out of date. Put dxc on PATH to regenerate them.");
+            compiler_report(tprint("Compiled shaders are missing or out of date. Put % on PATH to regenerate them.", tool));
             return false;
         }
         if result.type != .EXITED || result.exit_code != 0 {
-            compiler_report(tprint("dxc failed for '%' (entry '%', result %, exit code %).", MAIN, shader.entry, result.type, result.exit_code));
+            compiler_report(tprint("% failed for '%' (entry '%', result %, exit code %).", tool, MAIN, shader.entry, result.type, result.exit_code));
             return false;
         }
 
@@ -571,6 +575,56 @@ plugins: [..] *Metaprogram_Plugin;
         return false;
     }
 
+    package_macos :: (binary: string, minimum_os: string) -> bool {
+        POSIX :: #import "POSIX";
+
+        result, staging := run_command("mktemp", "-d", ".focus-dmg.XXXXXX", capture_and_return_output = true);
+        staging = trim(staging);
+        if result.type != .EXITED || result.exit_code != 0 || !staging {
+            log_error("Could not create a temporary directory for the macOS package.");
+            return false;
+        }
+        defer run_command("rm", "-rf", staging);
+
+        volume := tprint("%/volume", staging);
+        contents := tprint("%/Focus.app/Contents", volume);
+        resources := tprint("%/Resources", contents);
+        if !run_macos_packaging_command("mkdir", "-p", tprint("%/MacOS", contents), resources) return false;
+        if !run_macos_packaging_command("cp", "-p", binary, tprint("%/MacOS/Focus", contents)) return false;
+        if !run_macos_packaging_command("sips", "-s", "format", "icns", "images/mac.png", "--out", tprint("%/icon_data.icns", resources)) return false;
+        if !write_entire_file(tprint("%/Info.plist", contents), tprint(INFO_PLIST_CONTENTS, VERSION, VERSION, minimum_os)) {
+            log_error("Could not write Info.plist for the Focus app bundle.");
+            return false;
+        }
+
+        if !run_macos_packaging_command("cp", "LICENSE", tprint("%/LICENSE.txt", resources)) return false;
+        notice_result, notices := run_command("sh", "packaging/write-notices.sh", "macos", capture_and_return_output = true);
+        if notice_result.type != .EXITED || notice_result.exit_code != 0 || !write_entire_file(tprint("%/Third-Party-Notices.txt", resources), notices) {
+            log_error("Could not include third-party notices in the Focus app bundle.");
+            return false;
+        }
+        if !run_macos_packaging_command("ln", "-s", "/Applications", tprint("%/Applications", volume)) return false;
+
+        arch := ifx CPU == .X64 then "Intel" else "Apple";
+        file_name := tprint("Focus-%-%.dmg", VERSION, arch);
+        image := tprint("%/%", staging, file_name);
+        if !run_macos_packaging_command("hdiutil", "create", "-volname", tprint("Focus %", VERSION), "-srcfolder", volume, "-format", "UDZO", image) return false;
+
+        // Replace the release image only after hdiutil successfully creates a new one.
+        if POSIX.rename(temp_c_string(image), temp_c_string(file_name)) != 0 {
+            log_error("Could not publish '%'.", file_name);
+            return false;
+        }
+        return true;
+    }
+
+    run_macos_packaging_command :: (args: .. string) -> bool {
+        result := run_command(..args);
+        if result.type == .EXITED && result.exit_code == 0 return true;
+        log_error("macOS packaging failed running '%' (result %, exit code %).", args[0], result.type, result.exit_code);
+        return false;
+    }
+
     INFO_PLIST_CONTENTS :: #string STRING
 <?xml version="1.0" ?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -604,6 +658,9 @@ plugins: [..] *Metaprogram_Plugin;
         <string>%</string>
 
         <key>CFBundleVersion</key>
+        <string>%</string>
+
+        <key>LSMinimumSystemVersion</key>
         <string>%</string>
 
         <key>NSHumanReadableCopyright</key>

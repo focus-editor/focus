@@ -4,8 +4,8 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 format=${1:-}
 case "$format" in
-    deb|rpm) ;;
-    *) echo "Usage: $0 deb|rpm" >&2; exit 1 ;;
+    deb|rpm|macos) ;;
+    *) echo "Usage: $0 deb|rpm|macos" >&2; exit 1 ;;
 esac
 
 emit() {

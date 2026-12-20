@@ -97,6 +97,7 @@ do_teardown :: () {
     clear_pending_file_drop();
     array_free(file_drop.pending_files);
 
+    #if OS == .MACOS then platform_remove_scroll_monitor();
     SDL_StopTextInput(window);
     deinit_mouse_pointers();
     deinit_text();
@@ -141,11 +142,18 @@ run_main_loop :: () {
         begin_mouse_frame();
 
         event: SDL_Event;
+        shortcut_character: u32;
         while true {
             allow_window_event_redraw = true;
             got_event := SDL_PollEvent(*event);
             allow_window_event_redraw = false;
             if !got_event break;
+            previous_shortcut_character := shortcut_character;
+            shortcut_character = 0;
+            #if OS == .MACOS {
+                if platform_handle_menu_event(*event) continue;
+                if platform_handle_scroll_event(*event) continue;
+            }
 
             if event.type == {
                 case .QUIT;
@@ -203,10 +211,17 @@ run_main_loop :: () {
 
                     if event.key.repeat && key_sequence_input_in_progress() continue;
 
-                    dispatch_input_event(*event);
+                    if dispatch_input_event(*event) {
+                        shortcut_character = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false);
+                    }
 
                 case .TEXT_INPUT;
                     if event.text.windowID != window_id || key_sequence_input_in_progress() continue;
+                    // A handled key can also generate text. Only suppress the matching character in the immediately following event.
+                    if previous_shortcut_character && event.text.text {
+                        text := event.text.text;
+                        if SDL_StepUTF8(*text, null) == previous_shortcut_character && text.* == 0 continue;
+                    }
                     dispatch_input_event(*event);
 
                 case .MOUSE_BUTTON_DOWN;
@@ -232,7 +247,7 @@ run_main_loop :: () {
                     SDL_ShowCursor();
 
                 case .DROP_BEGIN;
-                    if event.drop.windowID != window_id continue;
+                    if !is_main_window_drop(event.drop.windowID, window_id) continue;
                     clear_pending_file_drop();
 
                 case .DROP_POSITION;
@@ -241,18 +256,17 @@ run_main_loop :: () {
                     file_drop.has_position = true;
 
                 case .DROP_FILE;
-                    if event.drop.windowID != window_id || !event.drop.data continue;
+                    if !is_main_window_drop(event.drop.windowID, window_id) || !event.drop.data continue;
                     array_add(*file_drop.pending_files, copy_string(to_string(event.drop.data)));
 
                 case .DROP_COMPLETE;
-                    if event.drop.windowID != window_id continue;
+                    if !is_main_window_drop(event.drop.windowID, window_id) continue;
                     finish_file_drop();
             }
         }
 
         mouse.scroll_x_delta = cast(s32) mouse.wheel_pixels.x;
         mouse.scroll_y_delta = cast(s32) mouse.wheel_pixels.y;
-        mouse.smooth_scroll  = context.config.settings.smooth_scrolling;
 
         if window_size_changed {
             width, height := get_window_pixel_size();
@@ -339,6 +353,7 @@ create_main_window :: () {
     SDL_SetMainReady();
 
     check_sdl(SDL_Init(.VIDEO), "SDL_Init");
+    #if OS == .MACOS then platform_configure_menus();
 
     wake_event_type = SDL_RegisterEvents(1);
     check_sdl(wake_event_type != 0, "SDL_RegisterEvents");
@@ -355,6 +370,7 @@ create_main_window :: () {
     check_sdl(window != null, "SDL_CreateWindow");
     SDL_SetWindowPosition(window, x, y);
     #if OS == .LINUX then platform_set_window_icon(window);
+    #if OS == .MACOS then platform_install_scroll_monitor();
 
     init_renderer(window);
 
@@ -397,7 +413,7 @@ get_window_pixel_size :: () -> s32, s32 {
     return w, h;
 }
 
-wake_up_main_thread :: () {
+wake_up_main_thread :: () #no_context {
     event: SDL_Event;
     event.user.type = wake_event_type;
     SDL_PushEvent(*event);
@@ -749,6 +765,7 @@ mouse_buttons :: inline () -> [5] *Mouse_Button_State {
 
 begin_mouse_frame :: () {
     mouse.wheel_pixels = .{};
+    mouse.smooth_scroll = context.config.settings.smooth_scrolling;
     for button : mouse_buttons() {
         button.just_pressed  = false;
         button.just_released = false;
@@ -763,6 +780,8 @@ reset_mouse_state :: () {
     mouse.wheel_y_mode = .none;
     mouse.wheel_zoom_remainder = 0;
     mouse.wheel_pixels = .{};
+    mouse.smooth_scroll = context.config.settings.smooth_scrolling;
+    #if OS == .MACOS then platform_reset_scroll_gesture();
 }
 
 update_mouse_button :: (event: SDL_MouseButtonEvent) {
@@ -876,6 +895,11 @@ fill_in_missing_default_themes :: () {
         theme_file := tprint("%/%.focus-theme", themes_dir, theme.name);
         if !file_exists(theme_file) then write_entire_file(theme_file, theme.contents);
     }
+}
+
+is_main_window_drop :: (drop_window_id: SDL_WindowID, window_id: SDL_WindowID) -> bool {
+    // Cocoa sends windowless drop events for files opened through Finder.
+    return drop_window_id == window_id || (OS == .MACOS && drop_window_id == 0);
 }
 
 clear_pending_file_drop :: () {

@@ -163,7 +163,7 @@
 
 }
 
-#if OS == .LINUX {
+#if OS == .LINUX || OS == .MACOS {
     #scope_file
 
     #import "Basic";
@@ -185,7 +185,9 @@
         }
     }
 
-    os_clipboard_set_bitmap :: (width: s32, height: s32, rgb: *u8) {
+    #if OS == .LINUX {
+        os_clipboard_set_bitmap :: (width: s32, height: s32, rgb: *u8) {
+        }
     }
 }
 
@@ -195,29 +197,8 @@
     #import "Objective_C";
     #import "Objective_C/AppKit";
 
-    os_clipboard_get_text :: () -> string {
-        general := NSPasteboard.generalPasteboard();
-
-        nsstring := general.stringForType(general, NSPasteboardTypeString);
-        if !nsstring return "";
-
-        out := copy_string(to_string(nsstring));
-        return out;
-    }
-
-    os_clipboard_set_text :: (text: string) {
-        general := NSPasteboard.generalPasteboard();
-
-        nsstring := NSString.initWithString(objc_alloc(NSString), text);
-        defer release(nsstring);
-
-        general.clearContents(general);
-        general.setString(general, nsstring, NSPasteboardTypeString);
-    }
-
     os_clipboard_empty :: () {
-        general := NSPasteboard.generalPasteboard();
-        general.clearContents(general);
+        os_clipboard_set_text("");
     }
 
     os_clipboard_set_bitmap :: (width: s32, height: s32, rgb: *u8) {
