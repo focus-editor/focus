@@ -200,8 +200,11 @@ Cmd-Shift-S                     save_as
 Cmd-Opt-Minus                   cursor_go_back
 Cmd-Opt-Plus                    cursor_go_forward
 
-Ctrl-PageUp                     go_to_previous_buffer
-Ctrl-PageDown                   go_to_next_buffer
+# Switch editors within this pane. The arrow aliases also work on layouts without easy access to brackets.
+Cmd-Shift-[                     go_to_previous_buffer
+Cmd-Shift-]                     go_to_next_buffer
+Cmd-Opt-ArrowLeft               go_to_previous_buffer
+Cmd-Opt-ArrowRight              go_to_next_buffer
 
 Cmd-/                           toggle_comment
 Cmd-L                           select_line
@@ -248,7 +251,8 @@ Cmd-Shift-T                     reopen_closed_editor
 Cmd-Opt-S Enter                 keep_editor
 
 Cmd-N                           create_new_file
-Cmd-Shift-N                     create_new_file_in_side_pane
+Cmd-T                           create_new_file
+Cmd-Opt-N                       create_new_file_in_side_pane
 
 Opt-Shift-ArrowUp               create_cursor_above
 Opt-Shift-ArrowDown             create_cursor_below
@@ -257,8 +261,6 @@ Opt-Cmd-A                       align_cursors
 
 Opt-Cmd-Z                       toggle_line_wrap
 Opt-Cmd-L                       toggle_line_numbers
-
-Opt-Cmd-Shift-N                 open_another_editor_instance
 
 
 [open file dialog]
@@ -281,6 +283,8 @@ Cmd-Opt-R                       toggle_regex_search
 # For example, if "move_up" is not defined in [editors], the one in the [common] section will be matched.
 
 Cmd-Shift-P                     show_commands
+Cmd-,                           open_global_config
+Cmd-Shift-N                     open_another_editor_instance
 
 Cmd-F                           search_in_buffer_dropdown_mode
 Cmd-Opt-F                       search_in_buffer
@@ -293,7 +297,7 @@ Cmd-O                           navigate_to_file
 Cmd-Shift-O                     navigate_to_file_from_root
 Ctrl-Tab                        switch_between_open_files
 
-Cmd-G                           go_to_line
+Ctrl-G                          go_to_line
 
 Cmd-C                           copy
 Cmd-X                           cut
@@ -331,7 +335,7 @@ Ctrl-Cmd-Shift-ArrowLeft        switch_to_left_pane
 Ctrl-Cmd-Shift-ArrowRight       switch_to_right_pane
 Ctrl-Cmd-Shift-ArrowUp          switch_to_top_pane
 Ctrl-Cmd-Shift-ArrowDown        switch_to_bottom_pane
-Cmd-,                           switch_to_side_pane
+Cmd-Opt-,                       switch_to_side_pane
 
 Cmd-1                           switch_to_pane_1
 Cmd-2                           switch_to_pane_2
@@ -360,15 +364,11 @@ Shift-Tab                       focus_previous_ui_element
 {Shift}-PageDown                move_down_one_page
 
 {Shift}-ArrowLeft               move_left
-{Shift}-Opt-ArrowLeft           move_left_by_character_type
-{Shift}-Opt-Cmd-ArrowLeft       move_left_through_word_throttled
-{Shift}-Ctrl-ArrowLeft          move_left_through_word
+{Shift}-Opt-ArrowLeft           move_left_through_word
 {Shift}-Cmd-ArrowLeft           jump_to_line_start
 
 {Shift}-ArrowRight              move_right
-{Shift}-Opt-ArrowRight          move_right_by_character_type
-{Shift}-Opt-Cmd-ArrowRight      move_right_through_word_throttled
-{Shift}-Ctrl-ArrowRight         move_right_through_word
+{Shift}-Opt-ArrowRight          move_right_through_word
 {Shift}-Cmd-ArrowRight          jump_to_line_end
 
 {Shift}-Cmd-ArrowUp             jump_to_file_start
@@ -378,18 +378,19 @@ Shift-Tab                       focus_previous_ui_element
 {Shift}-End                     jump_to_line_end
 {Shift}-Cmd-Home                jump_to_file_start
 {Shift}-Cmd-End                 jump_to_file_end
-{Shift}-Cmd-M                   jump_to_matching_bracket
+{Shift}-Cmd-Opt-\               jump_to_matching_bracket
 
 {Shift}-Backspace               delete_left_char
 {Shift}-Delete                  delete_right_char
-{Shift}-Opt-Backspace           delete_left_by_character_type
-{Shift}-Opt-Delete              delete_right_by_character_type
+{Shift}-Opt-Backspace           delete_left_through_word
+{Shift}-Opt-Delete              delete_right_through_word
 {Shift}-Opt-Cmd-Backspace       delete_left_by_character_type_fast
 {Shift}-Opt-Cmd-Delete          delete_right_by_character_type_fast
-{Shift}-Ctrl-Backspace          delete_left_through_word
-{Shift}-Ctrl-Delete             delete_right_through_word
+{Shift}-Ctrl-Backspace          delete_left_by_character_type
+{Shift}-Ctrl-Delete             delete_right_by_character_type
 
 Cmd-Plus                        zoom_in
+Cmd-Shift-Plus                  zoom_in
 Cmd-Minus                       zoom_out
 Cmd-0                           reset_zoom
 Cmd-MouseMiddle                 reset_zoom
