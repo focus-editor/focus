@@ -14,8 +14,13 @@ init_renderer :: (window: *SDL_Window) {
     if !device then panic_messagebox("SDL_CreateGPUDevice (%) failed: %", DRIVER_NAME, SDL_GetErrorString());
 
     check_sdl(SDL_ClaimWindowForGPUDevice(device, window), "SDL_ClaimWindowForGPUDevice");
-    if SDL_WindowSupportsGPUPresentMode(device, window, .IMMEDIATE) {
-        check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
+    #if OS == .MACOS {
+        // Scrolling feels smoother on macOS with VSync enabled.
+        check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .VSYNC), "Set VSync presentation");
+    } else {
+        if SDL_WindowSupportsGPUPresentMode(device, window, .IMMEDIATE) {
+            check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
+        }
     }
     check_sdl(SDL_SetGPUAllowedFramesInFlight(device, 1), "SDL_SetGPUAllowedFramesInFlight");
 
@@ -263,12 +268,18 @@ store_glyph_mask :: (pixels: *u8, width: s32, height: s32, pitch: s32) -> *Text_
 #if OS == .WINDOWS {
     DRIVER_NAME   :: "direct3d12";
     SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_DXIL;
+    SHADER_DIR    :: "windows";
+    SHADER_EXT    :: "dxil";
 } else #if OS == .LINUX {
     DRIVER_NAME   :: "vulkan";
     SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_SPIRV;
+    SHADER_DIR    :: "linux";
+    SHADER_EXT    :: "spv";
 } else #if OS == .MACOS {
     DRIVER_NAME   :: "metal";
-    SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_METALLIB;
+    SHADER_FORMAT :: SDL_GPU_SHADERFORMAT_MSL;
+    SHADER_DIR    :: "macos";
+    SHADER_EXT    :: "msl";
 }
 
 Vertex :: struct {
@@ -315,13 +326,7 @@ MAIN_PS_CODE_TEXT_LCD_G :: MAIN_PS_CODE_TEXT;
 MAIN_PS_CODE_TEXT_LCD_B :: #run read_shader("main.text_lcd_b");
 
 read_shader :: (name: string) -> string {
-    #if OS == .WINDOWS {
-        path := tprint("%/shaders/compiled/windows/%.dxil", #filepath, name);
-    } else #if OS == .LINUX {
-        path := tprint("%/shaders/compiled/linux/%.spv", #filepath, name);
-    } else #if OS == .MACOS {
-        path := tprint("%/shaders/compiled/macos/%.metallib", #filepath, name);
-    }
+    path := tprint("%/shaders/compiled/%/%.%", #filepath, SHADER_DIR, name, SHADER_EXT);
     data, ok := read_entire_file(path);
     assert(ok && data.count > 0, "Could not read shader: %", path);
     return data;

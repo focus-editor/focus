@@ -682,6 +682,9 @@ COLOR_VALUES_INDENT :: #run -> int {
 }
 
 ADDED_KEYBINDS :: Added_Keybind.[
+    // Default only: Cmd-, used to switch panes; don't add a conflicting binding to existing configs.
+    .{ 0, "common",  "open_global_config",                         "",                    "Cmd-,"            },
+
     .{ 2, "editors", "add_cursors_to_line_ends",                    "Alt-Shift-I",         "Alt-Shift-I"      },
     .{ 2, "editors", "add_cursors_to_line_starts",                  "Alt-Shift-Ctrl-I",    "Alt-Shift-Ctrl-I" },
     .{ 2, "editors", "align_cursors",                               "Alt-A",               "Alt-Cmd-A"        },

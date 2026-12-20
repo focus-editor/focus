@@ -38,7 +38,7 @@ SDL_HEADERS :: string.[
 
 generate_sdl3 :: (args: [] string) -> bool {
     if args.count < 3 {
-        log_error("Usage: jai generate.jai - <SDL source root> <archive directory> <output.jai> [-enum-events] [-vulkan]");
+        log_error("Usage: jai generate.jai - <SDL source root> <archive directory> <output.jai> [-vulkan]");
         return false;
     }
 
@@ -113,10 +113,12 @@ generate_sdl3 :: (args: [] string) -> bool {
     opts.visitor_data = *state;
     opts.footer = "\n#assert(size_of(SDL_Event) == 128);\n";
 
-    #if OS == .WINDOWS {
-        opts.generate_library_declarations = false;
-        opts.footer = tprint("%\nsdl3 :: #library,no_dll \"bin/windows_x64/SDL3-static\";\n", opts.footer);
-    }
+    // Raw output can be generated outside the module before splitting it into shared/platform files.
+    #if OS == .WINDOWS     LIBRARY_PATH :: "bin/windows_x64/SDL3-static";
+    else #if OS == .LINUX  LIBRARY_PATH :: "bin/linux_x64/libSDL3";
+    else #if OS == .MACOS  LIBRARY_PATH :: "bin/macos/libSDL3";
+    opts.generate_library_declarations = false;
+    opts.footer = tprint("%\nsdl3 :: #library,no_dll \"%\";\n", opts.footer, LIBRARY_PATH);
 
     return generate_bindings(opts, args[2]);
 }
