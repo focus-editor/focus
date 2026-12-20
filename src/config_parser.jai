@@ -87,14 +87,16 @@ parse_config :: (name: string, file_path: string, file_data: string, for_highlig
 
 keymap_map_key_code_to_string :: (key_code: u32) -> string {
     if #char "!" <= key_code && key_code <= #char "~" {
-        s := string.{1, xx *key_code};
-        return tprint("%", s);
+        s := talloc_string(1);
+        s[0] = to_upper(cast(u8) key_code);
+        return s;
     }
 
     for KEY_NAMES {
         if cast(u32) it.code == key_code return it.name;
     }
 
+    // We don't support binding to non-ascii
     return "??";
 }
 
@@ -974,6 +976,12 @@ parse_key_combo :: (using p: *Config_Parser, text: string) -> combo: Key_Combo, 
             if !parse_for_highlighting return combo, false, tprint("Expected a single char key code or a valid key name, got: '%'.", key);
             highlight(p, key, .error);
             key_error = true;
+        } else if code > 0x7F {
+            if parse_for_highlighting {
+                highlight(p, key, .warning);
+            } else {
+                warn(p, tprint("Shortcut '%' uses a non-ASCII key and may not trigger. Use an ASCII key or a named key instead.", text));
+            }
         }
 
         combo.key_code = code;
