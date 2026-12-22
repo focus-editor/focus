@@ -33,6 +33,53 @@ platform_remove_scroll_monitor :: () {
     if scroll_monitor then send_object(objc_getClass("NSEvent"), "removeMonitor:", scroll_monitor);
 }
 
+platform_install_lookup :: () {
+    lookup_view = objc_msgSend_typed(scroll_window, selector("contentView"));
+    if !lookup_view return;
+
+    // Override the gesture handlers on this view without replacing SDL's view or window.
+    view_class := objc_allocateClassPair(object_getClass(lookup_view), "FocusLookupView");
+    if !view_class return;
+    objc_add_instance_method(view_class, on_quick_look, "quickLookWithEvent:");
+    objc_add_instance_method(view_class, on_lookup_pressure, "pressureChangeWithEvent:");
+    objc_finalize_class(view_class);
+    object_setClass(lookup_view, view_class);
+}
+
+platform_lookup_point :: inline (bounds: Rect) -> bool, Vector2 {
+    return lookup.requested && point_within(lookup.point, bounds), lookup.point;
+}
+
+platform_record_lookup_word :: (ui_id: s64, word: string, origin: Vector2, font_pixels: int) {
+    lookup.ui_id = ui_id;
+    lookup.word = copy_temporary_string(word);
+    lookup.origin = origin;
+    lookup.font_pixels = font_pixels;
+}
+
+platform_finish_lookup :: (hot: s64) {
+    if !lookup.requested return;
+    request := lookup;
+    lookup = .{};
+    if !request.word || request.ui_id != hot return;
+
+    pool := push_cocoa_pool();
+    defer pop_cocoa_pool(pool);
+    using Cocoa_Events;
+    origin := NSView.convertPointFromBacking(lookup_view, .{xx request.origin.x, xx request.origin.y});
+    density := SDL_GetWindowPixelDensity(window);
+    font_size := cast(CGFloat) request.font_pixels / (ifx density > 0 then cast(CGFloat) density else 1.0);
+    get_font :: #type (Class, Selector, CGFloat) -> id #c_call;
+    font := (cast(get_font) objc_msgSend)(objc_getClass("NSFont"), selector("systemFontOfSize:"), font_size);
+    send_two :: #type (id, Selector, id, id) -> id #c_call;
+    attributes := (cast(send_two) objc_msgSend)(objc_getClass("NSDictionary"), selector("dictionaryWithObject:forKey:"), font, NSFontAttributeName);
+    attr := (cast(send_two) objc_msgSend)(objc_msgSend_typed(objc_getClass("NSAttributedString"), selector("alloc")),
+        selector("initWithString:attributes:"), cocoa_string(request.word), attributes);
+    defer objc_msgSend_typed(attr, selector("release"));
+    show_definition :: #type (id, Selector, id, NSPoint) #c_call;
+    (cast(show_definition) objc_msgSend)(lookup_view, selector("showDefinitionForAttributedString:atPoint:"), attr, origin);
+}
+
 platform_reset_scroll_gesture :: () {
     scroll_gesture = .{};
 }
@@ -185,6 +232,40 @@ scroll_monitor: id;
 precise_scroll_event_type: u32;
 scroll_block: Objective_C_Block_Basic;
 scroll_block_descriptor := Objective_C_Block_Basic_Descriptor.{size = size_of(Objective_C_Block_Basic)};
+
+lookup_appkit :: #system_library "AppKit";
+NSFontAttributeName: id #elsewhere lookup_appkit;
+
+lookup_view: id;
+lookup_pressure_stage: s64;
+lookup: struct {
+    requested: bool;
+    point: Vector2;
+    ui_id: s64;
+    word: string;
+    origin: Vector2;
+    font_pixels: int;
+}
+
+on_quick_look :: (view: id, _selector: Selector, event: id) #c_call {
+    callback_context: #Context;
+    push_context,defer_pop callback_context;
+    using Cocoa_Events;
+    point := NSView.convertPoint(view, NSEvent.locationInWindow(xx event), null);
+    point = NSView.convertPointToBacking(view, point);
+    lookup = .{requested = true, point = .{xx point.x, xx point.y}};
+    wake_up_main_thread();
+}
+
+on_lookup_pressure :: (view: id, _selector: Selector, event: id) #c_call {
+    callback_context: #Context;
+    push_context,defer_pop callback_context;
+    get_stage :: #type (id, Selector) -> s64 #c_call;
+    stage := (cast(get_stage) objc_msgSend)(event, sel_registerName("stage"));
+    force_click := stage == 2 && lookup_pressure_stage != 2;
+    lookup_pressure_stage = stage;
+    if force_click then on_quick_look(view, _selector, event);
+}
 
 Precise_Scroll_Event :: struct {
     using user: SDL_UserEvent;
