@@ -4069,8 +4069,8 @@ join_lines :: (editor: *Editor, buffer: *Buffer, in_between := " ") {
     deletions: [..] Deletion;  // for easy cursor adjustments
     deletions.allocator = temp;
 
-    add_deletion :: (amount: s64) #expand {
-        if amount != 0 then array_add(*`deletions, Deletion.{ offset = `delete_offset, amount = amount });
+    add_deletion :: (amount: s64, caller := #scope_caller) #expand {
+        if amount != 0 then array_add(*deletions, Deletion.{ offset = caller.delete_offset, amount = amount });
     }
 
     active_editor_id := get_active_editor_id();
