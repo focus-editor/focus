@@ -2,6 +2,9 @@ draw_frame :: (handle_input := true, wait_for_swapchain := true) {
     draw_handles_input = handle_input;
     defer draw_handles_input = true;
 
+    native_text_input = .{};
+    defer update_native_text_input_area();
+
     if SDL_GetWindowFlags(window) & .MINIMIZED return;
     if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT return;
 
@@ -1355,7 +1358,8 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         // Draw cursors when they are active
         cursor_as_block := buffer_settings.cursor_as_block && !as_build_panel;
         cursor_width := ifx cursor_as_block then char_x_advance else 2 * dpi_scale;
-        cursors_are_visible := should_draw_cursors() && !search_bar_is_open(editor);
+        search_open := search_bar_is_open(editor);
+        cursors_are_visible := should_draw_cursors() && !search_open;
 
         if cursors_active {
             for cursor : cursors {
@@ -1369,10 +1373,11 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
                     cursors_off_screen += 1;  // additional check for visibility (offset is not reliable)
                 }
 
+                cursor_rect := align_to_grid(make_rect(screen_pos.x, screen_pos.y, cursor_width, line_height));
+                if !search_open && it_index == main_cursor then record_native_text_input_cursor(cursor_rect, rect);
+
                 if !cursors_are_visible continue;  // check it within the loop so that we always calculate how many cursors are off screen
 
-                cursor_rect := make_rect(screen_pos.x, screen_pos.y, cursor_width, line_height);
-                cursor_rect = align_to_grid(cursor_rect);
                 draw_rounded_rect(cursor_rect, Color.CURSOR, radius = get_rounding_radius_small());
 
                 // Draw the letter on top for better visibility
@@ -1770,7 +1775,7 @@ draw_editor_search_bar :: (using editor: *Editor, buffer: *Buffer, editor_id: Ed
         numbers_rect, input_rect := cut_right(top_rect, numbers_width + padding);
 
         draw_prepared_text(get_font(.ui_small), xx (numbers_rect.x + padding), xx (numbers_rect.y + (numbers_rect.h - get_font(.ui_small).character_height) / 2.0), color = xx Color.UI_DEFAULT);
-        input_active := editor_is_active && search_bar.active && active_global_widget == .editors;
+        input_active := editor_is_active && search_bar.active;
         color := ifx !regex_search || (regex_search && regex_is_valid) then Color.UI_DEFAULT else Color.UI_ERROR_BRIGHT;
         draw_text_input(*search_bar.input, input_rect, active = input_active, ui_id = input_id, label = " Find in buffer", margin_right = input_rect.h * 3, color = color);
 
@@ -3450,7 +3455,10 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
     y := input_rect.y + (input_rect.h - font.character_height) / 2 + 2 * dpi_scale;  // I don't know why we need this extra + 2, but without it the text doesn't look in the right place
 
     if !input_text then draw_text(font, xx x, xx y, label, color = xx Color.TEXT_INPUT_LABEL);
-    if active then draw_rect(cursor_rect, Color.CURSOR);
+    if active {
+        record_native_text_input_cursor(cursor_rect, peek(scissor_stack));
+        draw_rect(cursor_rect, Color.CURSOR);
+    }
     draw_text(font, xx x, xx y, input_text, color = xx color);
 
     return became_active;
@@ -3940,6 +3948,49 @@ Button_Alignment :: enum {
 }
 
 #scope_file
+
+native_text_input: struct {
+    area: SDL_Rect;
+    cursor: s32;
+}
+
+record_native_text_input_cursor :: (rect: Rect, bounds: Rect) {
+    native_text_input = .{};
+
+    bounds_left   := max(left(bounds), 0.0);
+    bounds_right  := min(right(bounds), screen.w);
+    cursor_left   := max(left(rect), bounds_left);
+    cursor_right  := min(right(rect), bounds_right);
+    cursor_bottom := max(bottom(rect), bottom(bounds), 0.0);
+    cursor_top    := min(top(rect), top(bounds), screen.h);
+    if cursor_left >= cursor_right || cursor_bottom >= cursor_top return;
+
+    // Windows can clip native composition text to this area, so give it the viewport width.
+    area_left  := ifx OS == .WINDOWS then bounds_left  else cursor_left;
+    area_right := ifx OS == .WINDOWS then bounds_right else cursor_right;
+
+    // Convert bottom-left framebuffer pixels to top-left SDL window coordinates.
+    density := SDL_GetWindowPixelDensity(window);
+    if density <= 0 return;
+    x0 := cast(s32) floor(area_left / density);
+    x1 := cast(s32) ceil(area_right / density);
+    y0 := cast(s32) floor((screen.h - cursor_top) / density);
+    y1 := cast(s32) ceil((screen.h - cursor_bottom) / density);
+    cursor := cast(s32) floor(cursor_left / density) - x0;
+    native_text_input = .{.{x0, y0, x1 - x0, y1 - y0}, cursor};
+}
+
+update_native_text_input_area :: () {
+    using native_text_input;
+    if area.w > 0 && SDL_GetKeyboardFocus() != window then native_text_input = .{};
+
+    previous: SDL_Rect;
+    previous_cursor: s32;
+    if SDL_GetTextInputArea(window, *previous, *previous_cursor) && previous_cursor == cursor &&
+       previous.x == area.x && previous.y == area.y && previous.w == area.w && previous.h == area.h return;
+
+    SDL_SetTextInputArea(window, ifx area.w > 0 then *area else null, cursor);
+}
 
 get_region_color :: (kind: Buffer_Region.Kind) -> Color {
     color := Color.BACKGROUND_0;
