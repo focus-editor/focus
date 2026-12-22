@@ -55,6 +55,7 @@ draw_frame :: (handle_input := true, wait_for_swapchain := true) {
 
     // Reset UI state after drawing
     if draw_handles_input {
+        #if OS == .MACOS then platform_finish_lookup(xx ui.hot);
         if release_mouse_capture {
             ui.active = .none;
         } else if ui.active == .none {
@@ -843,12 +844,20 @@ get_text_offset :: inline () -> Vector2 {
     return Vector2.{get_char_x_advance(), -get_char_x_advance()};
 }
 
-coords_from_mouse_position :: (using editor: Editor, rect: Rect) -> Coords {
+coords_from_mouse_position :: (editor: Editor, rect: Rect) -> Coords {
     pointer := snap_to_rect(mouse.pointer, rect);  // when we drag outside the editor we still want to interact
-    mouse_pos := pointer - bottom_left(rect) - get_text_offset();
-    mouse_pos.x += viewport.left;
-    mouse_pos.y = rect.h - mouse_pos.y + viewport.top - ifx dpi_scale > 1.0 then 1 else 0;
-    return .{ line = xx (mouse_pos.y / get_line_height()), col = xx ((mouse_pos.x / get_char_x_advance()) + 0.5) };
+    return coords_from_point(editor, rect, pointer, for_insertion = true);
+}
+
+coords_from_point :: (using editor: Editor, rect: Rect, point: Vector2, for_insertion := false) -> Coords {
+    pos := point - bottom_left(rect) - get_text_offset();
+    col := (pos.x + viewport.left) / get_char_x_advance();
+    y   := rect.h - pos.y + viewport.top;
+    if for_insertion {
+        if dpi_scale > 1.0 then y -= 1;
+        return .{ line = xx (y / get_line_height()), col = xx (col + 0.5) };
+    }
+    return .{ line = xx floor(y / get_line_height()), col = xx floor(col) };
 }
 
 draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Editor_Pane = null, has_status_bar := true) {
@@ -1337,6 +1346,13 @@ draw_editor :: (editor_id: Editor_Id, main_area: Rect, ui_id: Ui_Id, pane: *Edit
         }
 
         draw_code(get_font(.editor), pen, code_lines, tab_size, selections, start_col = hidden_chars_on_the_left, is_colored = buffer.tokens.count > 0);
+
+        #if OS == .MACOS {
+            if draw_handles_input && (active_global_widget == .editors || active_global_widget == .build_panel) {
+                requested, point := platform_lookup_point(rect);
+                if requested then lookup_editor_word(editor, buffer, ui_id, rect, text_origin, point);
+            }
+        }
 
         // Draw continuation markers for wrapped lines
         if line_wrap_is_active(editor) && line_number_panel.w == 0 && !as_build_panel {
@@ -3454,6 +3470,13 @@ draw_text_input :: (using input: *Text_Input, rect_: Rect, ui_id: Ui_Id, active 
 
     y := input_rect.y + (input_rect.h - font.character_height) / 2 + 2 * dpi_scale;  // I don't know why we need this extra + 2, but without it the text doesn't look in the right place
 
+    #if OS == .MACOS {
+        if draw_handles_input {
+            requested, point := platform_lookup_point(peek(scissor_stack));
+            if requested then lookup_input_word(input, input_text, font, ui_id, .{x, y}, point.x);
+        }
+    }
+
     if !input_text then draw_text(font, xx x, xx y, label, color = xx Color.TEXT_INPUT_LABEL);
     if active {
         record_native_text_input_cursor(cursor_rect, peek(scissor_stack));
@@ -3948,6 +3971,43 @@ Button_Alignment :: enum {
 }
 
 #scope_file
+
+#if OS == .MACOS {
+    lookup_editor_word :: (editor: *Editor, buffer: *Buffer, ui_id: Ui_Id, rect: Rect, text_origin: Vector2, point: Vector2) {
+        coords := coords_from_point(editor, rect, point);
+        if coords.col < 0 || coords.line < 0 || coords.line > get_max_line_num(editor, buffer) return;
+
+        pos := coords_to_offset(editor, buffer, coords);
+        if pos >= get_line_end_offset(editor, buffer, coords.line) || !is_word_char(get_char_at_offset(buffer, pos)) return;
+        cursor := Cursor.{pos = pos, sel = pos};
+        select_word(buffer, *cursor);
+        word := get_selected_string(cursor, buffer);
+        if !word return;
+
+        start := offset_to_coords(editor, buffer, min(cursor.pos, cursor.sel));
+        if start.line < coords.line then start = .{coords.line, 0};  // Anchor to the visible segment of a wrapped word.
+        origin := get_cursor_screen_pos(text_origin, start);
+        origin.x = max(origin.x, rect.x);
+        origin.y += (get_line_height() - get_char_x_advance()) / 2;
+        platform_record_lookup_word(xx ui_id, word, origin, get_font(.editor).character_height);
+    }
+
+    lookup_input_word :: (input: *Text_Input, text: string, font: *Dynamic_Font, ui_id: Ui_Id, origin: Vector2, point_x: float) {
+        x := point_x - origin.x;
+        if x < 0 return;
+        pos := get_cursor_pos_for_width(font, text, xx x);
+        scratch := input.*;
+        scratch.cursor = .{pos, pos};
+        select_word(*scratch);
+        start, end := get_selected_offsets(scratch.cursor);
+        if start == end || !is_word_char(character_utf8_to_utf32(text.data + start, text.count - start)) return;
+
+        left  := cast(float) get_text_width(font, slice(text, 0, start));
+        right := cast(float) get_text_width(font, slice(text, 0, end));
+        if x < left || x >= right return;
+        platform_record_lookup_word(xx ui_id, slice(text, start, end - start), .{origin.x + left, origin.y}, font.character_height);
+    }
+}
 
 native_text_input: struct {
     area: SDL_Rect;

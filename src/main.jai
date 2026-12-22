@@ -370,7 +370,10 @@ create_main_window :: () {
     check_sdl(window != null, "SDL_CreateWindow");
     SDL_SetWindowPosition(window, x, y);
     #if OS == .LINUX then platform_set_window_icon(window);
-    #if OS == .MACOS then platform_install_scroll_monitor();
+    #if OS == .MACOS {
+        platform_install_scroll_monitor();
+        platform_install_lookup();
+    }
 
     init_renderer(window);
 
