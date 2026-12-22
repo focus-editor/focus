@@ -14,7 +14,7 @@
     
     // Call this at the start of the scope you want to profile.
     // ZoneScoped :: ($name := "", text := "", color: u32 = 0, value: u64 = 0, location := #caller_location) #expand {
-    ZoneScoped :: ($name := "", $color: u32 = 0, location := #caller_location) #expand {
+    ZoneScoped :: ($name := "", $color: u32 = 0, location := #caller_location, caller := #scope_caller) #expand {
         #if name {
             zone_name :: name;
         } else {
@@ -28,7 +28,7 @@
         #if color ___tracy_emit_zone_color(tracy_ctx, color);
         // if value ___tracy_emit_zone_value(tracy_ctx, value);
         
-        `defer ___tracy_emit_zone_end(tracy_ctx);
+        defer,scope(caller) ___tracy_emit_zone_end(tracy_ctx);
     }
 } else {
     FrameMark :: () #expand {}

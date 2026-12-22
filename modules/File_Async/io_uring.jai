@@ -632,8 +632,10 @@ submit_sq_entry :: (queue: *Queue, entry_code: Code) -> Error #expand {
     }
 
     {
-        `entry := *queue.submission_entries[allocated_entry & queue.submission_mask.*];
-        #insert entry_code;
+        entry := *queue.submission_entries[allocated_entry & queue.submission_mask.*];
+        entry_scope :: #scope_make(#scope_parent(entry_code));
+        #scope_bind(entry_scope)(entry);
+        #insert,scope(#scope_make(entry_scope)) entry_code;
     }
 
     {

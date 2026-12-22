@@ -37,26 +37,27 @@ operator []= :: inline (array: *Array($T), index: int, value: T) {
     array.data[index] = value;
 }
 
-for_expansion :: (array: *Array($T), body: Code, flags: For_Flags) #expand {
+for_expansion :: (array: *Array($T), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     DO_POINTER :: cast(bool)(flags & .POINTER);
     DO_REVERSE :: cast(bool)(flags & .REVERSE);
 
-    `it_index: s32;
-    #if DO_POINTER { `it: *T; } else {`it: T; }
+    it_index: s32;
+    #if DO_POINTER { it: *T; } else { it: T; }
+    #scope_bind(iterators)(it, it_index);
 
     #if DO_REVERSE {
         it_index = array.count;
         while it_index > 0 {
             it_index -= 1;
             #if DO_POINTER { it = *array.data[it_index]; } else { it = array.data[it_index]; }
-            #insert (remove={unordered_remove_by_index(array, it_index); }) body;
+            #insert,scope(body_scope) (remove={unordered_remove_by_index(array, it_index); }) body;
         }
     } else {
         it_index = -1;
         while it_index < array.count - 1 {
             it_index += 1;
             #if DO_POINTER { it = *array.data[it_index]; } else { it = array.data[it_index]; }
-            #insert (remove={unordered_remove_by_index(array, it_index); it_index -= 1;}) body;
+            #insert,scope(body_scope) (remove={unordered_remove_by_index(array, it_index); it_index -= 1;}) body;
         }
     }
 }

@@ -26,12 +26,13 @@ ringbuffer_peek_pointer :: (using ring_buffer: *Ring_Buffer($T, $Size)) -> *T {
     return *data[peek_index];
 }
 
-for_expansion :: (ring_buffer: *Ring_Buffer($T, $Size), body: Code, flags: For_Flags) #expand {
+for_expansion :: (ring_buffer: *Ring_Buffer($T, $Size), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(!(flags & .REVERSE));  // implement reverse when it's actually needed
     DO_POINTER :: cast(bool)(flags & .POINTER);
 
-    #if DO_POINTER { `it: *T; } else {`it: T; }
-    `it_index := -1;
+    #if DO_POINTER { it: *T; } else { it: T; }
+    it_index := -1;
+    #scope_bind(iterators)(it, it_index);
 
     for i : (ring_buffer.total - ring_buffer.count) .. (ring_buffer.total - 1) {
         it_index = i;
@@ -40,7 +41,7 @@ for_expansion :: (ring_buffer: *Ring_Buffer($T, $Size), body: Code, flags: For_F
         } else {
             it = ring_buffer.data[it_index % ring_buffer.Size];
         }
-        #insert (remove=#assert(false)) body;
+        #insert,scope(body_scope) (remove=#assert(false)) body;
     }
 }
 

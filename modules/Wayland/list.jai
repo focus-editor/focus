@@ -14,7 +14,7 @@ wl_list_each :: ($T: Type, head: *wl_list, $member: string = "link") -> wl_list_
  *
  * This always iterates in the "safe" way (ie. it is safe to free the current element).
  */
-for_expansion :: (le: *wl_list_each_t($T, $o), body: Code, flags: For_Flags) #expand {
+for_expansion :: (le: *wl_list_each_t($T, $o), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     current := ifx (flags & .REVERSE) le.head.prev else le.head.next;
     idx := 0;
     dummy: *le.parent_type;
@@ -22,13 +22,14 @@ for_expansion :: (le: *wl_list_each_t($T, $o), body: Code, flags: For_Flags) #ex
     while current != le.head {
         next := ifx (flags & .REVERSE) current.prev else current.next;
         parent := container_of(current, dummy, le.offset);
-        `it_index := idx;
-        `it := parent;
+        it_index := idx;
+        it := parent;
 
         defer current = next;
         defer idx += 1;
 
-        #insert body;
+        #scope_bind(iterators)(it, it_index);
+        #insert,scope(body_scope) body;
     }
 }
 
