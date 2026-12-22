@@ -1644,12 +1644,12 @@ handle_editor_mouse :: (using editor: *Editor, buffer: *Buffer, editor_id: Edito
                 }
             } else {
                 main_cursor_already_moved: bool;
-                maybe_create_cursor_or_move_main_cursor_to_this_line :: () #expand {
-                    if !get_char_at_coords(editor, buffer, .{ `it, min(mouse_coords.col, editor_initial_middle_mouse_coords.col) }) return;
+                maybe_create_cursor_or_move_main_cursor_to_this_line :: (line: s32) #expand {
+                    if !get_char_at_coords(editor, buffer, .{ line, min(mouse_coords.col, editor_initial_middle_mouse_coords.col) }) return;
 
                     cursor: Cursor;
-                    cursor.pos = coords_to_offset(editor, buffer, .{ `it, mouse_coords.col });
-                    cursor.sel = coords_to_offset(editor, buffer, .{ `it, editor_initial_middle_mouse_coords.col });
+                    cursor.pos = coords_to_offset(editor, buffer, .{ line, mouse_coords.col });
+                    cursor.sel = coords_to_offset(editor, buffer, .{ line, editor_initial_middle_mouse_coords.col });
 
                     if !main_cursor_already_moved {
                         main_cursor_already_moved = true;
@@ -1664,9 +1664,9 @@ handle_editor_mouse :: (using editor: *Editor, buffer: *Buffer, editor_id: Edito
                 }
 
                 if mouse_coords.line >= editor_initial_middle_mouse_coords.line {
-                    for   editor_initial_middle_mouse_coords.line..mouse_coords.line  maybe_create_cursor_or_move_main_cursor_to_this_line();
+                    for   editor_initial_middle_mouse_coords.line..mouse_coords.line  maybe_create_cursor_or_move_main_cursor_to_this_line(it);
                 } else {
-                    for < mouse_coords.line..editor_initial_middle_mouse_coords.line  maybe_create_cursor_or_move_main_cursor_to_this_line();
+                    for < mouse_coords.line..editor_initial_middle_mouse_coords.line  maybe_create_cursor_or_move_main_cursor_to_this_line(it);
                 }
             }
 
@@ -2105,11 +2105,11 @@ draw_status_bar :: (using editor: Editor, buffer: Buffer, pane: *Editor_Pane, ed
                 return;
             }
 
-            `pen_x -= 3 * padding;
+            pen_x -= 3 * padding;
             rect := cut_right(status_bar_rect, 1);
-            rect.x = `pen_x;
+            rect.x = pen_x;
             draw_rect(rect, Color.BACKGROUND_0);
-            `pen_x -= 3 * padding;
+            pen_x -= 3 * padding;
         }
 
         // Draw line col
@@ -2223,9 +2223,9 @@ draw_file_info :: (buffer: Buffer, padding: float, start_pen: Vector2, font_vari
 
     append_label :: (font_role: Font_Role, label: string, color: Color) #expand {
         font := get_font(font_role);
-        `pen.x += `width + padding;
-        `width = xx prepare_text(font, label);
-        if !dry_run then draw_prepared_text(font, xx `pen.x, xx `pen.y, color = xx color);
+        pen.x += width + padding;
+        width = xx prepare_text(font, label);
+        if !dry_run then draw_prepared_text(font, xx pen.x, xx pen.y, color = xx color);
     }
 
     // Icon + file name

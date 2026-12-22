@@ -12,7 +12,7 @@ tokenize_shell :: (using buffer: *Buffer_Data, start_offset := -1, count := -1) 
 
     while true {
         set_token_color :: (token: Token, type: Token_Type) #expand {
-            memset(`buffer.tokens.data + token.start, xx type, token.len);
+            memset(buffer.tokens.data + token.start, xx type, token.len);
         }
 
         token := get_next_token(*tokenizer);

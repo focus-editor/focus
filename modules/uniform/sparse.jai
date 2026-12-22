@@ -31,14 +31,15 @@ contains :: (using set: Sparse_Set, i: int) -> bool {
 	return sparse[i] < count && dense[sparse[i]] == i;
 }
 
-for_expansion :: (set: *Sparse_Set, body: Code, flags: For_Flags) #expand {
+for_expansion :: (set: *Sparse_Set, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
 	assert(!flags, "reverse/pointer are not yet supported");
 	i := 0;
 	while i < set.count {
-		`it := set.dense[i];
-		`it_index := i;
+		it := set.dense[i];
+		it_index := i;
 		defer i += 1;
-        #insert body;
+		#scope_bind(iterators)(it, it_index);
+		#insert,scope(body_scope) body;
 	}
 }
 
@@ -92,13 +93,14 @@ get :: (using array: Sparse_Array($T), i: int) -> T {
 	return dense[sparse[i]].value;
 }
 
-for_expansion :: (array: *$T/Sparse_Array, body: Code, flags: For_Flags) #expand {
+for_expansion :: (array: *$T/Sparse_Array, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
 	assert(!flags, "reverse/pointer are not yet supported");
 	i := 0;
 	while i < array.count {
-		`it := array.dense[i];
-		`it_index := i;
+		it := array.dense[i];
+		it_index := i;
 		defer i += 1;
-        #insert body;
+		#scope_bind(iterators)(it, it_index);
+		#insert,scope(body_scope) body;
 	}
 }
