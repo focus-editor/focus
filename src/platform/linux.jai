@@ -7,6 +7,8 @@ platform_setup :: inline () {
     ver_id     :: #run sprint("%-%", app_id, app_ver_id);
     ver_id_key :: #run sprint("X-Focus-Ver-Id=%", ver_id);
 
+    focus_crash_report_directory = linux_data_dir_path;
+
     if !SDL_SetAppMetadata("Focus", temp_c_string(VERSION), app_id) {
         log_error("SDL_SetAppMetadata: %", SDL_GetErrorString());
     }
@@ -26,7 +28,7 @@ platform_setup :: inline () {
     if !file_exists(icon_path) write_entire_file(icon_path, icon_png);
 
     // The name of the desktop entry file must match the app id
-    desktop_dir := tprint("%/applications", XDG.get_path(.DATA_HOME));
+    desktop_dir := tprint("%/applications", linux_xdg_base_path(.DATA_HOME));
     make_directory_if_it_does_not_exist(desktop_dir, recursive = true);
     desktop_entry_path := sprint("%/%.desktop", desktop_dir, app_id);
     defer free(desktop_entry_path);
@@ -74,17 +76,15 @@ DONE;
 }
 
 platform_data_dir :: () -> string {
-    data_dir := sprint("%/focus-editor", XDG.get_path(.DATA_HOME));
-    #if DEBUG {
-        data_dir = sprint("%/debug", data_dir);
-    }
+    path := linux_data_dir_path();
+    data_dir := ifx DEBUG then sprint("%/debug", path) else copy_string(path);
     make_directory_if_it_does_not_exist(data_dir, true);
 
     return data_dir;
 }
 
 platform_config_dir :: () -> string {
-    config_dir := sprint("%/focus-editor", XDG.get_path(.CONFIG_HOME));
+    config_dir := sprint("%/focus-editor", linux_xdg_base_path(.CONFIG_HOME));
     #if DEBUG {
         config_dir = sprint("%/debug", config_dir);
     }
@@ -114,9 +114,6 @@ platform_set_window_icon :: (window: *SDL_Window) {
     }
 }
 
-platform_reap_child_processes :: () {
-    XDG.reap_child_processes();
-}
 
 platform_enumerate_logical_drives :: () -> [] string {
     logical_drives: [..]string;
@@ -142,29 +139,20 @@ platform_get_fonts_dir :: () -> string {
 }
 
 platform_open_in_explorer :: (path: string, reveal := false) {
-    local_run := (reveal && (context.config.linux.explorer_reveal_command.count > 0)) || (!reveal && (context.config.linux.explorer_command.count > 0));
-    if local_run {
-        args: [..]string;
-        cmd_s: string;
+    command := ifx reveal then context.config.linux.explorer_reveal_command else context.config.linux.explorer_command;
+    if command {
+        args := break_command_into_strings(replace(command, "%s", path,, temp));
+        if args then launch_explorer_command(..args);
+        return;
+    }
 
-        defer free(cmd_s);
-        defer array_reset(*args);
-
-        if !reveal && context.config.linux.explorer_command.count > 0 {
-            cmd_s = replace(context.config.linux.explorer_command, "%s", path);
-        }
-        if reveal && context.config.linux.explorer_reveal_command.count > 0 {
-            cmd_s = replace(context.config.linux.explorer_reveal_command, "%s", path);
-        }
-
-        if cmd_s.count > 0 {
-            args = break_command_into_strings(cmd_s);
-            process: Process;
-            create_process(*process, ..args);
-            return;
+    if reveal {
+        reveal_in_file_manager(path);
+    } else {
+        if !SDL_OpenURL(explorer_file_uri(path)) {
+            log_error("Could not open '%' in the file manager: %", path, SDL_GetErrorString());
         }
     }
-    XDG.open(path, reveal);
 }
 
 platform_path_equals :: inline (path_a: string, path_b: string) -> bool {
@@ -206,8 +194,6 @@ platform_get_troubleshooting_info :: () -> string /* temp */ {
     }
 
     get_loaded_libs :: (sb: *String_Builder) {
-        #import "String";
-
         fd := open("/proc/self/maps", O_RDONLY);
         if fd < 0 {
             print_to_builder(sb, "Failed to open '/proc/self/maps': %\n", errno());
@@ -301,12 +287,113 @@ platform_get_troubleshooting_info :: () -> string /* temp */ {
 
 #scope_file
 
-XDG :: #import "XDG";
+Linux_XDG_Directory :: enum {
+    DATA_HOME;
+    CONFIG_HOME;
+}
+
+linux_xdg_base_path :: (dir: Linux_XDG_Directory) -> string {
+    env_name := ifx dir == .DATA_HOME then "XDG_DATA_HOME" else "XDG_CONFIG_HOME";
+    env_path := getenv(env_name.data);
+    if env_path {
+        path := to_string(env_path);
+        if path && path[0] == #char "/" {
+            if path.count > 1 && path[path.count - 1] == #char "/" then path.count -= 1;
+            return path;
+        }
+    }
+
+    pw := getpwuid(getuid());
+    if pw {
+        home := to_string(pw.pw_dir);
+        if home.count > 1 && home[home.count - 1] == #char "/" then home.count -= 1;
+        subdir := ifx dir == .DATA_HOME then ".local/share" else ".config";
+        return tprint("%/%", home, subdir);
+    }
+
+    return path_strip_filename(get_path_of_running_executable());
+}
+
+linux_data_dir_path :: () -> string {
+    return tprint("%/focus-editor", linux_xdg_base_path(.DATA_HOME));
+}
+
+explorer_file_uri :: (path: string) -> *u8 {
+    PREFIX :: "file://";
+    HEX :: "0123456789ABCDEF";
+    uri := talloc_string(PREFIX.count + path.count * 3 + 1);
+    memcpy(uri.data, PREFIX.data, PREFIX.count);
+    pos := PREFIX.count;
+    for path {
+        if is_alpha(it) || (#char "0" <= it && it <= #char "9") || it == #char "/" ||
+            it == #char "-" || it == #char "." || it == #char "_" || it == #char "~" {
+            uri[pos] = it;
+            pos += 1;
+        } else {
+            uri[pos    ] = #char "%";
+            uri[pos + 1] = HEX[it >> 4];
+            uri[pos + 2] = HEX[it & 0xF];
+            pos += 3;
+        }
+    }
+    uri[pos] = 0;
+    return uri.data;
+}
+
+reveal_in_file_manager :: (path: string) {
+    result, output, errors := run_command("xdg-mime", "query", "default", "inode/directory", capture_and_return_output = true);
+    defer free(output);
+    defer free(errors);
+    if result.type != .EXITED || result.exit_code != 0 return;
+
+    desktop_file := trim(output);
+    if !ends_with(desktop_file, ".desktop") return;
+    if find_index_from_left(desktop_file, "/") < 0 {
+        desktop_file = tprint("/usr/share/applications/%", desktop_file);
+    }
+
+    data, loaded := read_entire_file(desktop_file);
+    if !loaded return;
+    defer free(data);
+
+    remaining := data;
+    while remaining {
+        _, line:, remaining = split_from_left(remaining, cast(u8) #char "\n");
+        if !begins_with(line, "Exec=") continue;
+        args := break_command_into_strings(advance(line, 5));
+        if !args return;
+
+        exec := args[0];
+        name := advance(exec, find_index_from_right(exec, "/") + 1);
+        if name == "dolphin" || name == "nautilus" {
+            launch_explorer_command(exec, "--select", path);
+        }
+        return;
+    }
+}
+
+launch_explorer_command :: (args: .. string) {
+    argv := NewArray(args.count + 1, *u8,, temp);
+    for args argv[it_index] = temp_c_string(it);
+    argv[args.count] = null;
+
+    props := SDL_CreateProperties();
+    defer SDL_DestroyProperties(props);
+    if !props || !SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data) ||
+        !SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true) {
+        log_error("Could not set up file manager command '%': %", args[0], SDL_GetErrorString());
+        return;
+    }
+
+    process := SDL_CreateProcessWithProperties(props);
+    if !process {
+        log_error("Could not launch file manager command '%': %", args[0], SDL_GetErrorString());
+        return;
+    }
+    SDL_DestroyProcess(process);
+}
 
 #import "POSIX";
-#import "Process";
-#import "File";
-#import "File_Utilities";
 #import "stb_image";
 #load "linux_fontconfig.jai";
 
