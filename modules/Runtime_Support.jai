@@ -742,6 +742,11 @@ synch_initted: s32 = 0;
 // ==========================================================================================================================================
 // Below are the functions we've added.
 
+#if OS == .LINUX {
+    #scope_export
+    focus_crash_report_directory: () -> string;
+}
+
 #scope_file
 
 
@@ -799,8 +804,7 @@ report_error_in_yer_face :: (message: string, args: .. Any, from_no_context := f
     data_dir := path_strip_filename(get_path_of_running_executable());
 
     #if OS == .LINUX {
-        XDG :: #import "XDG";
-        data_dir = sprint("%/focus-editor", XDG.get_path(.DATA_HOME));
+        if focus_crash_report_directory then data_dir = focus_crash_report_directory();
     }
     #if OS == .MACOS {
         using _ :: #import "Objective_C";

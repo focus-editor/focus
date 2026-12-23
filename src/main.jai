@@ -127,7 +127,6 @@ run_main_loop :: () {
         }
 
         update_frame_time();
-        #if OS == .LINUX then platform_reap_child_processes();
 
         workspace_update();
         finder_update();
