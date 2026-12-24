@@ -375,6 +375,7 @@ create_main_window :: () {
     }
 
     init_renderer(window);
+    #if OS == .MACOS then platform_configure_metal_layer(window);
 
     platform_set_border_color();
 }
