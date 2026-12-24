@@ -9,6 +9,27 @@ platform_setup :: () {
     SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, "1");
 }
 
+platform_configure_metal_layer :: (window: *SDL_Window) {
+    props := SDL_GetWindowProperties(window);
+    view_tag := SDL_GetNumberProperty(props, SDL_PROP_WINDOW_COCOA_METAL_VIEW_TAG_NUMBER, 0);
+    if !view_tag return;
+
+    pool := push_cocoa_pool();
+    defer pop_cocoa_pool(pool);
+
+    native_window := SDL_GetPointerProperty(props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, null);
+    content_view := objc_msgSend_typed(native_window, selector("contentView"));
+    view_with_tag :: #type (id, Selector, s64) -> id #c_call;
+    metal_view := (cast(view_with_tag) objc_msgSend)(content_view, selector("viewWithTag:"), view_tag);
+    layer := objc_msgSend_typed(metal_view, selector("layer"));
+    if !layer return;
+
+    // Keep the last drawable at its original scale until SDL presents a resized one.
+    get_bool :: #type (id, Selector) -> BOOL #c_call;
+    flipped := (cast(get_bool) objc_msgSend)(layer, selector("contentsAreFlipped")) != 0;
+    send_object(layer, "setContentsGravity:", ifx flipped then kCAGravityBottomLeft else kCAGravityTopLeft);
+}
+
 platform_install_scroll_monitor :: () {
     scroll_window = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, null);
     if !scroll_window return;
@@ -232,6 +253,10 @@ scroll_monitor: id;
 precise_scroll_event_type: u32;
 scroll_block: Objective_C_Block_Basic;
 scroll_block_descriptor := Objective_C_Block_Basic_Descriptor.{size = size_of(Objective_C_Block_Basic)};
+
+quartz_core :: #system_library "QuartzCore";
+kCAGravityTopLeft: id #elsewhere quartz_core;
+kCAGravityBottomLeft: id #elsewhere quartz_core;
 
 lookup_appkit :: #system_library "AppKit";
 NSFontAttributeName: id #elsewhere lookup_appkit;
