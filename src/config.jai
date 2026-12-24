@@ -759,8 +759,8 @@ merge_configs :: (dst: *Config, parsed: Parsed_Config) {
     // Style
     merge_style(*dst.style, parsed);
 
-    // Platform config
-    dst.linux = deep_copy(parsed.linux);
+    if parsed.linux.explorer_command.is_set        then dst.linux.explorer_command        = copy_string(parsed.linux.explorer_command.value);
+    if parsed.linux.explorer_reveal_command.is_set then dst.linux.explorer_reveal_command = copy_string(parsed.linux.explorer_reveal_command.value);
 }
 
 build_comment_words_automaton :: (new_config: *Config) {
