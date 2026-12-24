@@ -142,7 +142,15 @@ platform_open_in_explorer :: (path: string, reveal := false) {
     command := ifx reveal then context.config.linux.explorer_reveal_command else context.config.linux.explorer_command;
     if command {
         args := break_command_into_strings(replace(command, "%s", path,, temp));
-        if args then launch_explorer_command(..args);
+        if !args {
+            if reveal then add_user_error("Could not reveal '%' in the file manager: explorer_reveal_command is empty after parsing.", path);
+            return;
+        }
+        error := launch_explorer_command(..args);
+        if error {
+            if reveal then add_user_error("Could not reveal '%' in the file manager: %", path, error);
+            else log_error("%", error);
+        }
         return;
     }
 
@@ -341,19 +349,30 @@ explorer_file_uri :: (path: string) -> *u8 {
 }
 
 reveal_in_file_manager :: (path: string) {
+    if try_reveal_with_desktop_command(path) return;
+
+    // The URI encoder escapes quotes and backslashes, so the URI can be placed in a GVariant string literal.
+    uris := tprint("['%']", to_string(explorer_file_uri(path)));
+    error := launch_explorer_command("gdbus", "call", "--session", "--timeout", "5",
+        "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1",
+        "--method", "org.freedesktop.FileManager1.ShowItems", uris, "''");
+    if error then add_user_error("Could not reveal '%' in the file manager: %", path, error);
+}
+
+try_reveal_with_desktop_command :: (path: string) -> bool {
     result, output, errors := run_command("xdg-mime", "query", "default", "inode/directory", capture_and_return_output = true);
     defer free(output);
     defer free(errors);
-    if result.type != .EXITED || result.exit_code != 0 return;
+    if result.type != .EXITED || result.exit_code != 0 return false;
 
     desktop_file := trim(output);
-    if !ends_with(desktop_file, ".desktop") return;
+    if !ends_with(desktop_file, ".desktop") return false;
     if find_index_from_left(desktop_file, "/") < 0 {
         desktop_file = tprint("/usr/share/applications/%", desktop_file);
     }
 
     data, loaded := read_entire_file(desktop_file);
-    if !loaded return;
+    if !loaded return false;
     defer free(data);
 
     remaining := data;
@@ -361,18 +380,20 @@ reveal_in_file_manager :: (path: string) {
         _, line:, remaining = split_from_left(remaining, cast(u8) #char "\n");
         if !begins_with(line, "Exec=") continue;
         args := break_command_into_strings(advance(line, 5));
-        if !args return;
+        if !args return false;
 
         exec := args[0];
         name := advance(exec, find_index_from_right(exec, "/") + 1);
         if name == "dolphin" || name == "nautilus" {
-            launch_explorer_command(exec, "--select", path);
+            error := launch_explorer_command(exec, "--select", path);
+            return !error;
         }
-        return;
+        return false;
     }
+    return false;
 }
 
-launch_explorer_command :: (args: .. string) {
+launch_explorer_command :: (args: .. string) -> error: string {
     argv := NewArray(args.count + 1, *u8,, temp);
     for args argv[it_index] = temp_c_string(it);
     argv[args.count] = null;
@@ -381,16 +402,14 @@ launch_explorer_command :: (args: .. string) {
     defer SDL_DestroyProperties(props);
     if !props || !SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data) ||
         !SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true) {
-        log_error("Could not set up file manager command '%': %", args[0], SDL_GetErrorString());
-        return;
+        return tprint("Could not set up command '%': %", args[0], SDL_GetErrorString());
     }
 
     process := SDL_CreateProcessWithProperties(props);
-    if !process {
-        log_error("Could not launch file manager command '%': %", args[0], SDL_GetErrorString());
-        return;
-    }
+    if !process return tprint("Could not launch command '%': %", args[0], SDL_GetErrorString());
+
     SDL_DestroyProcess(process);
+    return "";
 }
 
 #import "POSIX";
