@@ -816,8 +816,8 @@ parse_linux :: (using p: *Config_Parser) -> bool, string {
     if name == {
         case "scaling_factor";
             return true, "'scaling_factor' has been removed and is ignored. Focus now uses the display scale reported by SDL.";
-        case "explorer_command";        result.config.linux.explorer_command = value;
-        case "explorer_reveal_command"; result.config.linux.explorer_reveal_command = value;
+        case "explorer_command";        result.config.linux.explorer_command = some(value);
+        case "explorer_reveal_command"; result.config.linux.explorer_reveal_command = some(value);
         case;
             highlight(p, line, .error);
             return true, tprint("Unknown setting '%' in section [[linux]]", name);
@@ -1147,7 +1147,10 @@ Parsed_Config :: struct {
     build: Build_Config;
 
     // Platform-specific
-    linux: Linux_Config;
+    linux: struct {
+        explorer_command:        Option(string);
+        explorer_reveal_command: Option(string);
+    };
 
     // Byte offsets into the file
     offsets: struct {
