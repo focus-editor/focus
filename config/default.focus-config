@@ -211,7 +211,7 @@ Ctrl-/                      toggle_comment
 Ctrl-L                      select_line
 
 Alt-K                       scroll_viewport_up
-Alt-E                       scroll_viewport_up_fast  # for some reason Alt-U didn't reach the window at all, so using Alt-E instead
+Alt-U                       scroll_viewport_up_fast  # Alt-U reaches now
 Alt-PageUp                  scroll_viewport_up_fast
 Alt-J                       scroll_viewport_down
 Alt-D                       scroll_viewport_down_fast
