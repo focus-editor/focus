@@ -22,7 +22,7 @@ build :: () {
 
     options := get_build_options();
     options.minimum_os_version = .{10, 14};
-    #if OS == .MACOS && CPU == .ARM64 options.minimum_os_version = .{11, 0};
+    #if OS == .MACOS options.minimum_os_version = MACOS_MINIMUM;
     options.temporary_storage_size = 4 * 1024 * 1024;  // for the main thread
     args := options.compile_time_command_line;
 
@@ -32,10 +32,10 @@ build :: () {
     options.import_path = import_path;
 
     set_build_options_dc(.{do_output=false});
-    set_working_directory(#filepath);
 
     optimized := false;
     windows7  := false;
+    macos_build: enum { NATIVE; UNIVERSAL; SLICE; };
     package_format: string;
     set_optimization(*options, .DEBUG);
     options.arithmetic_overflow_check = .FATAL;
@@ -60,6 +60,10 @@ build :: () {
             options.arithmetic_overflow_check = .OFF;
             options.stack_trace = false;
           case "debug";
+          case "universal";
+            if macos_build != .SLICE macos_build = .UNIVERSAL;
+          case "__universal_slice";
+            macos_build = .SLICE;
           case "no_output";
             options.output_type = .NO_OUTPUT;
           case "windows7";
@@ -73,8 +77,13 @@ build :: () {
             }
             package_format = ifx arg == "package=deb" then "deb" else "rpm";
           case;
-            compiler_report(tprint("Invalid build argument #%, '%'. Expected debug, release, no_output, package=deb, package=rpm.\n", it_index+1, arg));
+            compiler_report(tprint("Invalid build argument #%, '%'. Expected debug, release, universal, no_output, package=deb, package=rpm.\n", it_index+1, arg));
         }
+    }
+
+    if macos_build != .NATIVE && (OS != .MACOS || !optimized || options.output_type == .NO_OUTPUT) {
+        compiler_report("Universal packaging requires a macOS release build with executable output.\n");
+        exit(1);
     }
 
     if package_format && (OS != .LINUX || !optimized || options.output_type == .NO_OUTPUT) {
@@ -82,6 +91,25 @@ build :: () {
         exit(1);
     }
 
+    other_binary: string;
+    #if OS == .MACOS {
+        if macos_build == .SLICE {
+            options.output_executable_name = tprint("%-%", options.output_executable_name, MACOS_ARCH);
+        } else if macos_build == .UNIVERSAL {
+            // The embedded config hits Jai's cross-architecture limit for compile-time assembly.
+            command: [..] string;
+            array_add(*command, "/usr/bin/arch", tprint("-%", MACOS_OTHER_ARCH), get_toplevel_command_line()[0],
+                      tprint("%/first.jai", #filepath), "-", "__universal_slice");
+            array_add(*command, ..options.compile_time_command_line);
+            if !run_macos_packaging_command(..command) {
+                compiler_report(tprint("Could not build the % slice. Universal builds require Apple Silicon and Rosetta.\n", MACOS_OTHER_ARCH));
+                exit(1);
+            }
+            other_binary = tprint("%/%-%", build_dir, options.output_executable_name, MACOS_OTHER_ARCH);
+        }
+    }
+
+    set_working_directory(#filepath);
     if options.output_type != .NO_OUTPUT {
         built := build_shaders();
         if !built exit(1);
@@ -205,8 +233,8 @@ build :: () {
     for plugins if it.finish   it.finish  (it);
     for plugins if it.shutdown it.shutdown(it);
 
-    // Don't try to set icon or manifest if we failed compilation
-    if failed then return;
+    // Don't package a build that failed compilation.
+    if failed exit(1);
 
     #if OS == .WINDOWS {
         exe_path := tprint("%/%.exe", build_dir, options.output_executable_name);
@@ -223,9 +251,8 @@ build :: () {
             log_error("ERROR: Couldn't add manifest to executable '%'\n", exe_path);
         }
     } else #if OS == .MACOS {
-        if !optimized return; // When debugging, use the Unix program directly.
-        minimum_os := options.minimum_os_version;
-        if !package_macos(tprint("%/%", build_dir, options.output_executable_name), tprint("%.%", minimum_os.major, minimum_os.minor)) exit(1);
+        if !optimized || macos_build == .SLICE return;
+        if !package_macos(tprint("%/%", build_dir, options.output_executable_name), other_binary) exit(1);
     } else #if OS == .LINUX {
         if !package_format return;
 
@@ -575,7 +602,19 @@ plugins: [..] *Metaprogram_Plugin;
         return false;
     }
 
-    package_macos :: (binary: string, minimum_os: string) -> bool {
+    MACOS_INTEL_MINIMUM :: Build_Options.Os_Version.{10, 14};
+    MACOS_ARM_MINIMUM   :: Build_Options.Os_Version.{11, 0};
+    #if CPU == .ARM64 {
+        MACOS_ARCH       :: "arm64";
+        MACOS_OTHER_ARCH :: "x86_64";
+        MACOS_MINIMUM    :: MACOS_ARM_MINIMUM;
+    } else {
+        MACOS_ARCH       :: "x86_64";
+        MACOS_OTHER_ARCH :: "arm64";
+        MACOS_MINIMUM    :: MACOS_INTEL_MINIMUM;
+    }
+
+    package_macos :: (binary: string, other_binary: string) -> bool {
         POSIX :: #import "POSIX";
 
         result, staging := run_command("mktemp", "-d", ".focus-dmg.XXXXXX", capture_and_return_output = true);
@@ -587,12 +626,19 @@ plugins: [..] *Metaprogram_Plugin;
         defer run_command("rm", "-rf", staging);
 
         volume := tprint("%/volume", staging);
-        contents := tprint("%/Focus.app/Contents", volume);
+        app := tprint("%/Focus.app", volume);
+        contents := tprint("%/Contents", app);
         resources := tprint("%/Resources", contents);
+        executable := tprint("%/MacOS/Focus", contents);
         if !run_macos_packaging_command("mkdir", "-p", tprint("%/MacOS", contents), resources) return false;
-        if !run_macos_packaging_command("cp", "-p", binary, tprint("%/MacOS/Focus", contents)) return false;
+        if other_binary {
+            if !run_macos_packaging_command("xcrun", "lipo", "-create", binary, other_binary, "-output", executable) return false;
+        } else if !run_macos_packaging_command("cp", "-p", binary, executable) return false;
         if !run_macos_packaging_command("sips", "-s", "format", "icns", "images/mac.png", "--out", tprint("%/icon_data.icns", resources)) return false;
-        if !write_entire_file(tprint("%/Info.plist", contents), tprint(INFO_PLIST_CONTENTS, VERSION, VERSION, minimum_os)) {
+
+        minimum_os := ifx other_binary then MACOS_INTEL_MINIMUM else MACOS_MINIMUM;
+        arm_minimum := ifx other_binary then tprint(ARM64_MINIMUM_PLIST, MACOS_ARM_MINIMUM.major, MACOS_ARM_MINIMUM.minor) else "";
+        if !write_entire_file(tprint("%/Info.plist", contents), tprint(INFO_PLIST_CONTENTS, VERSION, VERSION, minimum_os.major, minimum_os.minor, arm_minimum)) {
             log_error("Could not write Info.plist for the Focus app bundle.");
             return false;
         }
@@ -605,8 +651,9 @@ plugins: [..] *Metaprogram_Plugin;
         }
         if !run_macos_packaging_command("ln", "-s", "/Applications", tprint("%/Applications", volume)) return false;
 
-        arch := ifx CPU == .X64 then "Intel" else "Apple";
-        file_name := tprint("Focus-%-%.dmg", VERSION, arch);
+        if other_binary && !run_macos_packaging_command("codesign", "--force", "--sign", "-", app) return false;
+        suffix := ifx other_binary then "" else ifx CPU == .X64 then "-Intel" else "-Apple";
+        file_name := tprint("Focus-%1%2.dmg", VERSION, suffix);
         image := tprint("%/%", staging, file_name);
         if !run_macos_packaging_command("hdiutil", "create", "-volname", tprint("Focus %", VERSION), "-srcfolder", volume, "-format", "UDZO", image) return false;
 
@@ -624,6 +671,15 @@ plugins: [..] *Metaprogram_Plugin;
         log_error("macOS packaging failed running '%' (result %, exit code %).", args[0], result.type, result.exit_code);
         return false;
     }
+
+    ARM64_MINIMUM_PLIST :: #string STRING
+        <key>LSMinimumSystemVersionByArchitecture</key>
+        <dict>
+            <key>arm64</key>
+            <string>%.%</string>
+        </dict>
+
+    STRING
 
     INFO_PLIST_CONTENTS :: #string STRING
 <?xml version="1.0" ?>
@@ -661,9 +717,9 @@ plugins: [..] *Metaprogram_Plugin;
         <string>%</string>
 
         <key>LSMinimumSystemVersion</key>
-        <string>%</string>
+        <string>%.%</string>
 
-        <key>NSHumanReadableCopyright</key>
+%        <key>NSHumanReadableCopyright</key>
         <string>© 2027 Ivan Ivanov</string>
 
         <key>NSHighResolutionCapable</key>

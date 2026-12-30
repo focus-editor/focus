@@ -61,9 +61,9 @@ If Docker's bridge network can't reach package repositories on Linux, add `--net
 
 `xattr -d -r com.apple.quarantine /path/to/your/jai/distribution`
 
-3. Run `/path/to/jai-macos first.jai - release`. The release build automatically creates a DMG in the repository root for the architecture running Jai: `Focus-<version>-Apple.dmg` on Apple Silicon or `Focus-<version>-Intel.dmg` on Intel.
+3. On Apple Silicon with Rosetta installed, run `/path/to/jai-macos first.jai - release universal` to create `Focus-<version>.dmg` in the repository root. This DMG runs natively on both Apple Silicon and Intel.
 
-    To also build the Intel DMG on Apple Silicon, run `arch -x86_64 /path/to/jai-macos first.jai - release` with Rosetta installed.
+    For a single-architecture DMG, run `/path/to/jai-macos first.jai - release`. It creates `Focus-<version>-Apple.dmg` on Apple Silicon or `Focus-<version>-Intel.dmg` on Intel. To build just the Intel DMG on Apple Silicon, prefix the command with `arch -x86_64`.
 
 
 ## Disclaimer
