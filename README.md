@@ -33,7 +33,7 @@ jai first.jai - release package=deb
 jai first.jai - release package=rpm
 ```
 
-Packages are written to `build_release/`.
+Packages are written to `build_release/` as `focus-<version>-x86_64.deb` or `focus-<version>-x86_64.rpm`.
 
 **With Docker**, run from the repo root and replace `/opt/jai` if needed:
 

@@ -7,6 +7,9 @@ if [ "$#" -ne 2 ] || [ -z "$2" ]; then
 fi
 binary=$1
 upstream_version=$2
+case "$upstream_version" in
+    *[!a-zA-Z0-9._+-]*) printf 'Invalid Focus version: %s\n' "$upstream_version" >&2; exit 2 ;;
+esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 if [ ! -f "$binary" ] || [ ! -x "$binary" ]; then
@@ -46,4 +49,5 @@ rpmbuild -bb \
     --define "focus_license $license" \
     "$root/packaging/focus-editor.spec"
 
-cp "$top"/RPMS/x86_64/*.rpm "$(dirname -- "$binary")/"
+output="$(dirname -- "$binary")/focus-${upstream_version}-x86_64.rpm"
+cp "$top"/RPMS/x86_64/*.rpm "$output"

@@ -1,19 +1,19 @@
 MIN_COMPILER_VERSION :: Version_Info.{ major = 0, minor = 3, micro = 3  };
 MAX_COMPILER_VERSION :: Version_Info.{ major = 0, minor = 3, micro = 99 };
 
-// VERSION      :: #run -> string {
-//     result, revision := run_command("git", "rev-parse", "--short", "HEAD", capture_and_return_output = true);
-//     if revision return sprint("0.3.9-%", trim(revision));
-//     return "0.3.9-dev";
-// }
-// RELEASE_DATE :: #run -> string {
-//     current_time := to_calendar(current_time_consensus());
-//     return calendar_to_string(current_time);
-// }
+VERSION      :: #run -> string {
+    result, revision := run_command("git", "rev-parse", "--short", "HEAD", capture_and_return_output = true);
+    if revision return sprint("0.3.9-%", trim(revision));
+    return "0.3.9-dev";
+}
+RELEASE_DATE :: #run -> string {
+    current_time := to_calendar(current_time_consensus());
+    return calendar_to_string(current_time);
+}
 
-// NOTE: Uncomment when releasing, comment out when not releasing
-VERSION :: "0.3.9-sdl";
-RELEASE_DATE :: "30 December 2026";
+// // NOTE: Uncomment when releasing, comment out when not releasing
+// VERSION :: "0.3.9-sdl";
+// RELEASE_DATE :: "30 December 2026";
 
 #run,stallable build();
 

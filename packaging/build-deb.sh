@@ -7,6 +7,9 @@ if [ "$#" -ne 2 ] || [ -z "$2" ]; then
 fi
 binary=$1
 upstream_version=$2
+case "$upstream_version" in
+    *[!a-zA-Z0-9._+-]*) printf 'Invalid Focus version: %s\n' "$upstream_version" >&2; exit 2 ;;
+esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 
@@ -82,5 +85,5 @@ Description: Focus text editor
  A simple graphical code editor whose goal is to get out of your way.
 EOF
 
-output="$(dirname -- "$binary")/focus-editor_${version}_${arch}.deb"
+output="$(dirname -- "$binary")/focus-${upstream_version}-x86_64.deb"
 dpkg-deb --root-owner-group --build "$stage" "$output"
