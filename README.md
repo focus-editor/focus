@@ -24,7 +24,7 @@ https://discord.gg/eSXquAzTmW
 
 (NOTE: it's `- release`, not `-release`)
 
-Minimum Jai version: `0.3.001` (the language is currently in closed beta, but it will hopefully go into open beta soon)
+Minimum Jai version: `0.3.003` (the language is currently in closed beta, but it will definitely be released in 2027)
 
 **On Linux, build a package:**
 

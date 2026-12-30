@@ -5,6 +5,29 @@
 
 # RELEASES ==================================================================
 
+# Version 0.3.9-sdl
+
++ Focus now uses SDL3 for windowing, input, and rendering. Rendering uses Direct3D 12 on Windows, Vulkan on Linux, and Metal on macOS, so Focus no longer depends on OpenGL.
+
++ Platform changes:
+    + Linux: added support for `.deb` and `.rpm` packages.
+    + Linux: Focus now follows the system display scale. The `scaling_factor` setting and `FOCUS_LD_*` environment variables are no longer used. Use `SDL_VIDEO_DRIVER` to select Wayland or X11 explicitly if needed.
+    + macOS: now requires macOS 10.14 or later and a Mac2-family Metal GPU on Intel, or macOS 11 or later on Apple Silicon.
+    + macOS: added native word lookup, including Force Click on supported trackpads, and improved live window resizing.
+    + macOS: updated the default shortcuts to follow platform conventions. `Cmd-,` opens settings, `Cmd-Shift-N` opens another window, `Cmd-T` creates a new file, and `Cmd-Shift-[` / `Cmd-Shift-]` switch buffers. Use `Ctrl-G` to go to a line.
+
++ Bug fixes:
+    + Fixed a case where closing other panes could discard unsaved changes (thanks @caztanj).
+    + Fixed auto-indent hanging in some cases or handling blank lines incorrectly (thanks @caztanj).
+    + Fixed shortcut hints and added a warning for shortcuts that use non-ASCII keys and may not trigger.
+    + Linux: added `Ctrl-Shift-Plus` as a default zoom-in shortcut for layouts where `+` requires `Shift`.
+    + Linux: made revealing files in the file manager more reliable and fixed reloading configs after changes to file manager settings.
+
++ Other changes:
+    + Added the Warmtone Dark theme (thanks @vsthosar).
+    + Updated Jai syntax highlighting for Jai `0.3.001`+.
+
+
 # Version 0.3.9
 
 + New features:
