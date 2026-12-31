@@ -1,4 +1,5 @@
 main :: () {
+    startup_mark("main entered");
     do_initial_setup();
     run_main_loop();
     do_teardown();
@@ -19,7 +20,9 @@ do_initial_setup :: () {
         if !check_feature(cpu_info.feature_leaves, x86_Feature_Flag.AES) then calculate_hash = fallback_hash;
     }
 
+    startup_mark("Allocator and CPU setup");
     platform_setup();
+    startup_mark("Platform setup");
 
     // Remember important directories
     config_dir = platform_config_dir();
@@ -29,6 +32,7 @@ do_initial_setup :: () {
     assert(data_dir.count > 0, "Empty data dir");
     assert(!ends_with(data_dir, "/"), "Data dir '%' ends with a '/'. This is a bug.", data_dir);
     platform_get_fonts_dir();  // warm-up the fonts dir so that the config highlighter can later use it without heap allocations
+    startup_mark("Resolve config, data and font directories");
 
     temp_dir     = sprint("%/temp",     data_dir);
     projects_dir = sprint("%/projects", config_dir);
@@ -41,13 +45,18 @@ do_initial_setup :: () {
     if !make_directory_if_it_does_not_exist(themes_dir)   then panic_messagebox("Couldn't create folder % for themes. Is the directory writable?", themes_dir);
     if !projects_dir_existed then write_entire_file(tprint("%/Example Project.focus-config", projects_dir), EXAMPLE_PROJECT_FILE_DATA);
 
+    startup_mark("Create data directories and example project if missing");
     fill_in_missing_default_themes();
+    startup_mark("Populate default themes");
 
     init_file_tables();
+    startup_mark("Initialize file tables");
     init_file_watcher();
+    startup_mark("Initialize file watcher");
 
     init_editors();
     init_buffers();
+    startup_mark("Initialize editors and buffers");
 
     focus_executable_args = get_command_line_arguments();
 
@@ -64,17 +73,26 @@ do_initial_setup :: () {
         update_window_title(buffer_id);
     }
 
-    if context.config.settings.maximize_on_start then SDL_MaximizeWindow(window);
+    startup_mark("Set initial window title");
+    if context.config.settings.maximize_on_start {
+        SDL_MaximizeWindow(window);
+        startup_mark("SDL_MaximizeWindow");
+    }
     check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
+    startup_mark("SDL_ShowWindow returned");
 
     init_workspace();
+    startup_mark("Initialize workspace");
     init_build_system();
+    startup_mark("Initialize build system");
 
     window_width, window_height = get_window_pixel_size();
     screen = make_rect(0, 0, window_width, window_height);
+    startup_mark("Get initial window size in pixels");
 
     // Init logger after we know the session dir and the config
     init_logger();
+    startup_mark("Initialize logger");
 
     #if CPU == .X64 {
         if !check_feature(cpu_info.feature_leaves, x86_Feature_Flag.AES) then log_error("CPU doesn't support AES instructions. A slower hash function will be used.");
@@ -82,13 +100,18 @@ do_initial_setup :: () {
 
     repetition_tester();  // used for development. No-op in production
 
+    startup_mark("Development checks");
     // Requires the session to be created and the configs to be loaded
     start_workspace_scan();
+    startup_mark("Start workspace scan");
 
     dpi_scale = get_window_display_scale();
+    startup_mark("Get initial display scale");
     refresh_fonts();
+    startup_mark("Refresh startup fonts");
 
     check_sdl(SDL_StartTextInput(window), "SDL_StartTextInput");
+    startup_mark("SDL_StartTextInput");
 }
 
 do_teardown :: () {
@@ -112,11 +135,13 @@ run_main_loop :: () {
 
     check_sdl(SDL_AddEventWatch(window_event_watch, *context), "SDL_AddEventWatch");
     defer SDL_RemoveEventWatch(window_event_watch, *context);
+    startup_mark("Install SDL window event watch");
 
     last_shift_press: u64;
     shift_released := true;
 
     while true {
+        startup_mark("Main loop iteration begins");
         should_wait := !redraw_requested;
         redraw_requested = false;  // window event watch could set it while we wait, so clear it here and not after waiting
 
@@ -125,12 +150,15 @@ run_main_loop :: () {
             allow_window_event_redraw = true;
             SDL_WaitEventTimeout(null, timeout_ms);
             allow_window_event_redraw = false;
+            startup_mark("SDL_WaitEventTimeout returned");
         }
 
         update_frame_time();
 
         workspace_update();
+        startup_mark("Update workspace");
         finder_update();
+        startup_mark("Update finder");
 
         for * editor : open_editors {
             editor.cursor_moved = false;
@@ -143,6 +171,7 @@ run_main_loop :: () {
 
         event: SDL_Event;
         shortcut_character: u32;
+        startup_mark("SDL event polling begins");
         while true {
             allow_window_event_redraw = true;
             got_event := SDL_PollEvent(*event);
@@ -265,17 +294,21 @@ run_main_loop :: () {
             }
         }
 
+        startup_mark("SDL event polling and dispatch complete");
         mouse.scroll_x_delta = cast(s32) mouse.wheel_pixels.x;
         mouse.scroll_y_delta = cast(s32) mouse.wheel_pixels.y;
 
         if window_size_changed {
             width, height := get_window_pixel_size();
+            startup_mark("Get resized window dimensions");
             update_window_size(width, height);
+            startup_mark("Apply window size change");
         }
 
         if quit_requested then defer_action_quit();
 
         execute_deferred_actions();
+        startup_mark("Execute deferred actions");
 
         if should_reload_workspace {
             // TODO: this is a temporary solution around the limitation of the deferred action system.
@@ -288,15 +321,20 @@ run_main_loop :: () {
 
         build_system_update();
         maybe_revert_temporary_theme();
+        startup_mark("Update build system and preview theme");
 
         refresh_open_buffers();
+        startup_mark("Refresh open buffers");
         do_registry_cleanup();
+        startup_mark("Clean up registry");
 
         update_mouse_pointer();
+        startup_mark("Update mouse pointer");
 
         draw_frame();
 
         pointer_end_frame();
+        write_startup_trace_if_ready();
 
         maybe_save_cursor_history();
 
@@ -351,15 +389,22 @@ dispatch_input_event :: (event: *SDL_Event) -> handled: bool {
 
 create_main_window :: () {
     SDL_SetMainReady();
+    startup_mark("SDL_SetMainReady");
 
     check_sdl(SDL_Init(.VIDEO), "SDL_Init");
-    #if OS == .MACOS then platform_configure_menus();
+    startup_mark("SDL_Init(VIDEO)");
+    #if OS == .MACOS {
+        platform_configure_menus();
+        startup_mark("Configure native menus");
+    }
 
     wake_event_type = SDL_RegisterEvents(1);
     check_sdl(wake_event_type != 0, "SDL_RegisterEvents");
+    startup_mark("SDL_RegisterEvents");
 
     settings := context.config.settings;
     bounds := get_startup_display_bounds(settings.open_on_the_biggest_monitor);
+    startup_mark("Choose startup display and bounds");
 
     w: s32 = ifx settings.window_width  > 0 then cast(s32) settings.window_width  else bounds.w * 2 / 3;
     h: s32 = ifx settings.window_height > 0 then cast(s32) settings.window_height else bounds.h * 2 / 3;
@@ -368,17 +413,28 @@ create_main_window :: () {
 
     window = SDL_CreateWindow(temp_c_string(window_generic_title), w, h, .RESIZABLE | .HIDDEN | .HIGH_PIXEL_DENSITY);
     check_sdl(window != null, "SDL_CreateWindow");
+    startup_mark("SDL_CreateWindow (hidden)");
     SDL_SetWindowPosition(window, x, y);
-    #if OS == .LINUX then platform_set_window_icon(window);
+    startup_mark("SDL_SetWindowPosition");
+    #if OS == .LINUX {
+        platform_set_window_icon(window);
+        startup_mark("Set window icon");
+    }
     #if OS == .MACOS {
         platform_install_scroll_monitor();
+        startup_mark("Install scroll monitor");
         platform_install_lookup();
+        startup_mark("Install native lookup");
     }
 
     init_renderer(window);
-    #if OS == .MACOS then platform_configure_metal_layer(window);
+    #if OS == .MACOS {
+        platform_configure_metal_layer(window);
+        startup_mark("Configure Metal layer");
+    }
 
     platform_set_border_color();
+    startup_mark("Set window border color");
 }
 
 get_startup_display_bounds :: (open_on_biggest: bool) -> SDL_Rect {
@@ -456,9 +512,11 @@ redraw_window :: () {
         }
     }
 
+    startup_mark("SDL expose event redraw begins");
     auto_release_temp();
     update_frame_time();
     update_window_size(width, height);
+    startup_mark("Apply window size from expose event");
     draw_frame(handle_input = false, wait_for_swapchain = false);
 }
 
@@ -608,6 +666,7 @@ load_configs_and_start_session :: (args: [] string) {
         }
     }
 
+    startup_mark("Check or create global config");
     // Load global config
     log("Loading global config '%'", global_config_path);
     loaded_global_config := load_config(global_config_path);
@@ -625,6 +684,7 @@ load_configs_and_start_session :: (args: [] string) {
         assert(loaded_global_config.loaded);
     }
 
+    startup_mark("Read and parse global config");
     project_config_path: string;
     project_config_source: string;
 
@@ -670,9 +730,11 @@ load_configs_and_start_session :: (args: [] string) {
         }
     }
 
+    startup_mark("Resolve startup arguments");
     // Start a session
     if args.count == 1 {  // no arguments passed to the editor
         session = maybe_load_previous_session();
+        startup_mark("Create session and check previous sessions");
 
         // Maybe load most recent project
         if loaded_global_config.parsed_config.settings.load_most_recent_project_on_start {
@@ -681,9 +743,11 @@ load_configs_and_start_session :: (args: [] string) {
                 project_config_path = most_recent_projects[0];
                 project_config_source = "it's the most recent project and 'load_most_recent_project_on_start' is set in the global config";
             }
+            startup_mark("Read recent projects");
         }
     } else {
         session = start_fresh_session();
+        startup_mark("Create fresh session");
     }
 
     // Load project config, if present
@@ -697,12 +761,15 @@ load_configs_and_start_session :: (args: [] string) {
         // Get a pointer to indicate we attempted to load it regardless of errors,
         // because passing null to the merge_and_apply_configs function indicates there's no project config at all
         loaded_project_config_ptr = *loaded_project_config;
+        startup_mark("Read and parse project config");
     }
 
     merge_and_apply_configs(*loaded_global_config, loaded_project_config_ptr);
+    startup_mark("Merge and apply config");
 
     // Add dirs and files
     for < dir : dirs_from_args  add_workspace_member(dir, at_front = true);
+    startup_mark("Add command-line directories");
 
     for < path : files_from_args {
         opened := false;
@@ -723,6 +790,7 @@ load_configs_and_start_session :: (args: [] string) {
         }
 
         if !opened add_user_error("Invalid command line parameter '%'.\nAttempted to load it as a file or a directory, but it doesn't seem to exist.", path);
+        startup_mark("Open command-line file");
     }
 }
 
@@ -1089,6 +1157,7 @@ focus_allocator: Allocator;
 #load "colors.jai";
 #load "keymap.jai";
 #load "session.jai";
+#load "startup_trace.jai";
 #load "projects.jai";
 #load "hash.jai";
 #load "user_messages.jai";

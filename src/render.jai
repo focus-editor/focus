@@ -12,19 +12,26 @@ init_renderer :: (window: *SDL_Window) {
 
     device = SDL_CreateGPUDevice(SHADER_FORMAT, DEBUG, DRIVER_NAME);
     if !device then panic_messagebox("SDL_CreateGPUDevice (%) failed: %", DRIVER_NAME, SDL_GetErrorString());
+    startup_mark("SDL_CreateGPUDevice", DRIVER_NAME);
 
     check_sdl(SDL_ClaimWindowForGPUDevice(device, window), "SDL_ClaimWindowForGPUDevice");
+    startup_mark("SDL_ClaimWindowForGPUDevice");
     #if OS == .MACOS {
         // Scrolling feels smoother on macOS with VSync enabled.
         check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .VSYNC), "Set VSync presentation");
     } else {
-        if SDL_WindowSupportsGPUPresentMode(device, window, .IMMEDIATE) {
+        supports_immediate := SDL_WindowSupportsGPUPresentMode(device, window, .IMMEDIATE);
+        startup_mark("SDL_WindowSupportsGPUPresentMode (immediate)");
+        if supports_immediate {
             check_sdl(SDL_SetGPUSwapchainParameters(device, window, .SDR, .IMMEDIATE), "Set immediate presentation");
         }
     }
+    startup_mark("Configure swapchain presentation mode");
     check_sdl(SDL_SetGPUAllowedFramesInFlight(device, 1), "SDL_SetGPUAllowedFramesInFlight");
+    startup_mark("SDL_SetGPUAllowedFramesInFlight");
 
     format := SDL_GetGPUSwapchainTextureFormat(device, window);
+    startup_mark("SDL_GetGPUSwapchainTextureFormat");
     vertex_shader := create_shader(MAIN_VS_CODE, "vs_main", .VERTEX, uniform_count = 1);
     defer SDL_ReleaseGPUShader(device, vertex_shader);
 
@@ -47,6 +54,7 @@ init_renderer :: (window: *SDL_Window) {
     };
     text_sampler = SDL_CreateGPUSampler(device, *sampler_info);
     check_sdl(text_sampler != null, "SDL_CreateGPUSampler (text)");
+    startup_mark("SDL_CreateGPUSampler (text)");
 }
 
 deinit_renderer :: (window: *SDL_Window) {
@@ -137,6 +145,7 @@ emit_quad :: (rect: Rect, tl: Vector4, tr: Vector4, bl: Vector4, br: Vector4, $s
 present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: bool) -> bool {
     cmd := SDL_AcquireGPUCommandBuffer(device);
     check_sdl(cmd != null, "SDL_AcquireGPUCommandBuffer");
+    startup_mark("SDL_AcquireGPUCommandBuffer");
 
     target: *SDL_GPUTexture;
     width, height: u32;
@@ -144,9 +153,11 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
         then SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, *target, *width, *height)
         else SDL_AcquireGPUSwapchainTexture(cmd, window, *target, *width, *height);
     check_sdl(acquired, "Acquire swapchain texture");
+    startup_mark(ifx wait_for_swapchain then "SDL_WaitAndAcquireGPUSwapchainTexture" else "SDL_AcquireGPUSwapchainTexture");
 
     if !target {
         check_sdl(SDL_CancelGPUCommandBuffer(cmd), "SDL_CancelGPUCommandBuffer");
+        startup_mark("No swapchain texture, cancel command buffer");
         return false;
     }
 
@@ -154,7 +165,9 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
         copy_pass := SDL_BeginGPUCopyPass(cmd);
         check_sdl(copy_pass != null, "SDL_BeginGPUCopyPass");
         upload_vertices(copy_pass);
+        startup_mark("Record vertex buffer upload");
         upload_text_pages(copy_pass);
+        startup_mark("Record glyph atlas upload");
         SDL_EndGPUCopyPass(copy_pass);
 
         pixel_to_clip := Vector4.{2.0 / cast(float) width, -2.0 / cast(float) height, 0, 0};
@@ -211,7 +224,9 @@ present_frame :: (window: *SDL_Window, background: Vector4, wait_for_swapchain: 
     }
 
     SDL_EndGPURenderPass(pass);
+    startup_mark("Record GPU render pass");
     check_sdl(SDL_SubmitGPUCommandBuffer(cmd), "SDL_SubmitGPUCommandBuffer");
+    finish_startup_trace(device);
     return true;
 }
 
@@ -346,6 +361,7 @@ create_shader :: (code: string, entry: string, stage: SDL_GPUShaderStage, unifor
     if !shader {
         panic_messagebox("SDL_CreateGPUShader (%) failed: %", entry, SDL_GetErrorString());
     }
+    startup_mark("SDL_CreateGPUShader", entry);
     return shader;
 }
 
@@ -395,6 +411,7 @@ create_pipeline :: (vertex: *SDL_GPUShader, code: string, entry: string, format:
     if !pipeline {
         panic_messagebox("SDL_CreateGPUGraphicsPipeline (%) failed: %", entry, SDL_GetErrorString());
     }
+    startup_mark("SDL_CreateGPUGraphicsPipeline", entry);
     return pipeline;
 }
 

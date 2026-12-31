@@ -5,8 +5,15 @@ draw_frame :: (handle_input := true, wait_for_swapchain := true) {
     native_text_input = .{};
     defer update_native_text_input_area();
 
-    if SDL_GetWindowFlags(window) & .MINIMIZED return;
-    if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT return;
+    if SDL_GetWindowFlags(window) & .MINIMIZED {
+        startup_mark("Skip draw: window minimized");
+        return;
+    }
+    if !is_valid(screen) || screen.w < MIN_WINDOW_WIDTH || screen.h < MIN_WINDOW_HEIGHT {
+        startup_mark("Skip draw: window too small");
+        return;
+    }
+    startup_mark("Build UI frame begins");
 
     background := map_color_to_vec4(Color.BACKGROUND_1);
     assert(scissor_stack.count == 0);
@@ -26,6 +33,7 @@ draw_frame :: (handle_input := true, wait_for_swapchain := true) {
         draw_editor_pane(editors.root, screen, root_editor_pane_id, 1);
     }
 
+    startup_mark("Draw editor panes or welcome screen");
     active_editor_rect := get_pane_rect(editors.active_pane);
 
     panel_is_active, panel_editor_rect := maybe_draw_color_preview_panel(active_editor_rect);
@@ -66,6 +74,7 @@ draw_frame :: (handle_input := true, wait_for_swapchain := true) {
     }
 
     assert(scissor_stack.count == 0);
+    startup_mark("Draw panels and overlays");
     if !present_frame(window, background, wait_for_swapchain) && !wait_for_swapchain {
         redraw_requested = true;
     }

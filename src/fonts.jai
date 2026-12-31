@@ -1,8 +1,13 @@
 apply_fonts :: (style: Style) {
+    startup_mark("Load configured fonts begins");
     load_and_replace_font(*loaded_fonts.main,           style.font,                .main);
+    startup_mark("Load editor font");
     load_and_replace_font(*loaded_fonts.ui,             style.font_ui,             .ui);
+    startup_mark("Load UI font");
     load_and_replace_font(*loaded_fonts.ui_bold,        style.font_ui_bold,        .ui_bold);
+    startup_mark("Load bold UI font");
     load_and_replace_font(*loaded_fonts.ui_bold_italic, style.font_ui_bold_italic, .ui_bold_italic);
+    startup_mark("Load bold italic UI font");
 }
 
 find_font_by_name :: (name: string) -> path: string, error_msg: string /* temp */ {
@@ -64,6 +69,7 @@ refresh_fonts :: () {
     append(*common_icons, PEN_ICON);
     append(*common_icons, XMARK_ICON);
     icons_string := builder_to_string(*common_icons,, allocator = temp);
+    startup_mark("Prepare common icon characters");
 
     for font_role : FONT_ROLES {
         source: Loaded_Font;
@@ -80,9 +86,11 @@ refresh_fonts :: () {
         font := get_font_at_size(source.name, source.data, pixel_size, hinting = style.font_hinting, anti_aliasing = style.font_anti_aliasing);
         assert(font != null);
         sized_fonts[xx font_role.role] = font;
+        startup_mark("Get sized FreeType face");
 
         // Cache common glyphs before the first draw at this size
         get_text_width(font, ifx font_role.source == .icons then icons_string else COMMON_CHARS);
+        startup_mark("Warm glyph cache");
     }
 
     update_editor_line_height();

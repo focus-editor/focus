@@ -8,6 +8,7 @@ get_font_at_size :: (name: string, font_data: string, pixel_height: int, hinting
     if !ft_library {
         error := FT_Init_FreeType(*ft_library);
         if error then panic_messagebox("FT_Init_FreeType failed: %", error);
+        startup_mark("FT_Init_FreeType");
     }
 
     face: FT_Face;
