@@ -64,6 +64,9 @@ do_initial_setup :: () {
         update_window_title(buffer_id);
     }
 
+    if context.config.settings.maximize_on_start then SDL_MaximizeWindow(window);
+    check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
+
     init_workspace();
     init_build_system();
 
@@ -85,8 +88,6 @@ do_initial_setup :: () {
     dpi_scale = get_window_display_scale();
     refresh_fonts();
 
-    if context.config.settings.maximize_on_start then SDL_MaximizeWindow(window);
-    check_sdl(SDL_ShowWindow(window), "SDL_ShowWindow");
     check_sdl(SDL_StartTextInput(window), "SDL_StartTextInput");
 }
 
