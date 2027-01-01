@@ -189,7 +189,9 @@ parse_number_c_like :: (using tokenizer: *Tokenizer, token: *$Token) {
     t += 1;
     if t >= max_t return;
 
-    if is_digit(t.*) || t.* == #char "." {
+    if is_digit(t.*) || t.* == #char "." ||
+        t.* == #char "l" || t.* == #char "L" ||
+        t.* == #char "u" || t.* == #char "U" {
         // Decimal
         seen_decimal_point := false;
         while t < max_t && (is_digit(t.*) || t.* == #char ".") {
