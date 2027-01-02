@@ -4,7 +4,7 @@
 
 // Increment this if your PR adds a setting, color or default keybinding (and amend the relevant array
 // in config_migrator.jai).  You don't need to increase it for each such change; once per PR is best.
-CURRENT_CONFIG_VERSION :: 28;
+CURRENT_CONFIG_VERSION :: 29;
 
 get_global_config_path :: inline () -> string /* temp */ {
     return tprint("%/global.focus-config", config_dir);
@@ -252,6 +252,9 @@ replace_and_apply_config :: (new_config: Config, diff: Config_Diff) {
         if (context.config.settings.draw_indent_guides != new_config.settings.draw_indent_guides || diff.file_specific_settings_changed) {
             force_draw_indent_guides = .{};
         }
+    }
+    if !context.config || context.config.settings.status_bar_enabled != new_config.settings.status_bar_enabled {
+        show_status_bar = new_config.settings.status_bar_enabled;
     }
 
     publish_new_config_snapshot(new_config);
@@ -991,6 +994,7 @@ Settings :: struct {
     scrollbar_max_opacity                                   := 1.0;     @v16
     scrollbar_fade_in_sensitivity                           := 10.0;    @v16
     scrollbar_fade_out_delay_seconds                        := 1.0;     @v16
+    status_bar_enabled                                      := true;    @v29
     status_bar_position                                     := Status_Bar_Position.bottom;                  @v4
     active_pane_border_width                                := 1.0;     @v18
     inactive_pane_dim_overlay_opacity                       := 0.1;     @v18

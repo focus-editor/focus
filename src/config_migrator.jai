@@ -561,6 +561,8 @@ ADDED_SETTINGS :: Added_Setting.[
     .{ 25, "line_endings",                                       "preserve  # options: lf, crlf, preserve" },
 
     .{ 27, "search_max_results",                                 "4000  # maximum number of workspace search results" },
+
+    .{ 29, "status_bar_enabled",                                 "true" },
 ];
 
 RENAMED_SETTINGS :: Renamed_Setting.[

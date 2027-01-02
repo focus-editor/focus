@@ -76,6 +76,7 @@ detect_indentation:                                 true
 indent_using:                                       spaces
 tab_size:                                           4
 
+status_bar_enabled:                                 true
 status_bar_position:                                bottom   # options: top, bottom
 status_bar_show_cursors_off_screen:                 true
 status_bar_show_line_col:                           true
